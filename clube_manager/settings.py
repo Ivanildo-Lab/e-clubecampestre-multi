@@ -210,6 +210,9 @@ CORS_ALLOW_CREDENTIALS = True
 # Custom user model
 AUTH_USER_MODEL = 'usuarios.Usuario'
 
+# Telegram Bot (canal alternativo gratuito para cobranças)
+TELEGRAM_BOT_TOKEN = config('TELEGRAM_BOT_TOKEN', default='')
+
 # Logging configuration
 LOGGING = {
     'version': 1,

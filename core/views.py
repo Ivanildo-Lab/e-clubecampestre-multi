@@ -131,6 +131,105 @@ from django.views.generic import ListView, UpdateView
 from .forms import ConfiguracaoSistemaForm
 from .models import ConfiguracaoSistema
 
+# =====================================================================
+# TELEGRAM WEBHOOK — vincula cliente via comando /start
+# =====================================================================
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+
+@csrf_exempt
+@require_POST
+def telegram_webhook(request):
+    """Recebe updates do Telegram Bot.
+    Quando o cliente envia /start, vincula o chat_id ao cliente.
+    """
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({"ok": False}, status=400)
+
+    message = data.get("message", {})
+    chat_id = str(message.get("chat", {}).get("id", ""))
+    text = (message.get("text", "") or "").strip()
+    first_name = message.get("from", {}).get("first_name", "")
+    username = message.get("from", {}).get("username", "")
+
+    if not chat_id:
+        return JsonResponse({"ok": True})
+
+    # Comando /start — vincula chat_id ao cliente
+    if text.lower().startswith("/start"):
+        from cadastros.models import ClienteTelegram, Cliente
+
+        # Extrai código do cliente se fornecido: /start C7414
+        codigo = text.split(None, 1)[1].strip().upper() if len(text.split(None, 1)) > 1 else ""
+
+        if codigo and codigo.startswith("C") and codigo[1:].isdigit():
+            try:
+                cliente = Cliente.objects.get(pk=int(codigo[1:]))
+                obj, created = ClienteTelegram.objects.update_or_create(
+                    chat_id=chat_id,
+                    defaults={
+                        "cliente": cliente,
+                        "primeiro_nome": first_name,
+                        "ativo": True,
+                    }
+                )
+                # Envia confirmação
+                import requests as req
+                bot_token = getattr(settings, 'TELEGRAM_BOT_TOKEN', None)
+                if bot_token:
+                    confirm = (
+                        f"✅ <b>Vinculado com sucesso!</b>\n\n"
+                        f"Cliente: <b>{cliente.nome}</b>\n"
+                        f"A partir de agora você receberá as cobranças por aqui."
+                    )
+                    req.post(
+                        f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                        json={"chat_id": chat_id, "text": confirm, "parse_mode": "HTML"},
+                        timeout=10,
+                    )
+                return JsonResponse({"ok": True, "vinculado": True})
+            except Cliente.DoesNotExist:
+                import requests as req
+                bot_token = getattr(settings, 'TELEGRAM_BOT_TOKEN', None)
+                if bot_token:
+                    req.post(
+                        f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                        json={
+                            "chat_id": chat_id,
+                            "text": "❌ Cliente não encontrado. Envie o código correto.",
+                        },
+                        timeout=10,
+                    )
+                return JsonResponse({"ok": True, "vinculado": False})
+        else:
+            # Sem código — pede para informar
+            import requests as req
+            bot_token = getattr(settings, 'TELEGRAM_BOT_TOKEN', None)
+            if bot_token:
+                req.post(
+                    f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                    json={
+                        "chat_id": chat_id,
+                        "text": (
+                            "Olá! 👋\n\n"
+                            "Para receber suas cobranças por aqui, "
+                            "envie o comando com seu código de cliente:\n\n"
+                            "<code>/start C7414</code>\n\n"
+                            "(substitua <code>C7414</code> pelo seu código)"
+                        ),
+                        "parse_mode": "HTML",
+                    },
+                    timeout=10,
+                )
+            return JsonResponse({"ok": True, "vinculado": False})
+
+    # Qualquer outra mensagem — responde com instrução
+    return JsonResponse({"ok": True})
+
 # ... (suas outras views: HomeView, LandingPageView, HelpView) ...
 
 class ConfiguracaoListView(LoginRequiredMixin, ListView):
