@@ -3,7 +3,30 @@
 from django.db import models
 from django.utils import timezone
 from django.contrib.auth import get_user_model
+import calendar
 import uuid
+from datetime import date
+
+
+def calcular_vencimento_titulo(data_admissao, validade_meses):
+    """Vencimento do título = data de admissão + validade em meses.
+
+    Ex: 31/01 + 1 mês = 28/02 (ajusta para o último dia do mês quando
+    a data de origem não existe no mês de destino).
+    """
+    if not data_admissao or not validade_meses:
+        return None
+    try:
+        meses = int(validade_meses)
+    except (TypeError, ValueError):
+        return None
+    if meses <= 0:
+        return None
+    mes_idx = data_admissao.month - 1 + meses
+    ano = data_admissao.year + mes_idx // 12
+    mes = mes_idx % 12 + 1
+    dia = min(data_admissao.day, calendar.monthrange(ano, mes)[1])
+    return date(ano, mes, dia)
 
 # ==============================================================================
 # MODELOS ATIVOS QUE ESTAMOS USANDO
@@ -117,9 +140,27 @@ class Socio(models.Model):
     estado = models.CharField(max_length=2, blank=True, verbose_name="UF")
     cep = models.CharField(max_length=9, blank=True, verbose_name="CEP")
     data_admissao = models.DateField(default=timezone.now)
+    validade_titulo = models.PositiveIntegerField(
+        blank=True,
+        null=True,
+        verbose_name="Validade do Título (meses)",
+        help_text="Prazo do título em meses, contado da data de admissão (ex: 6, 12, 24). "
+                  "O número do título é o nº do contrato. Deixe vazio para títulos sem validade."
+    )
+    vencimento_titulo = models.DateField(
+        blank=True,
+        null=True,
+        verbose_name="Vencimento do Título",
+        help_text="Calculado automaticamente: data de admissão + validade do título."
+    )
     situacao = models.CharField(max_length=10, choices=Situacao.choices, default=Situacao.ATIVO)
     foto = models.ImageField(upload_to='fotos_socios/', blank=True, null=True)
     observacoes = models.TextField(blank=True, verbose_name="Observações")
+
+    def save(self, *args, **kwargs):
+        # O vencimento do título é sempre recalculado a partir da admissão + validade
+        self.vencimento_titulo = calcular_vencimento_titulo(self.data_admissao, self.validade_titulo)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.nome} (Matrícula: {self.num_registro})"

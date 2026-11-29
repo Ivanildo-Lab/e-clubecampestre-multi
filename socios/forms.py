@@ -16,11 +16,22 @@ class SocioForm(forms.ModelForm):
             'nome_pai', 'nome_mae', 'email', 'tel_residencial', 'tel_trabalho',
             'endereco', 'bairro', 'cidade', 'estado', 'cep',
             'categoria', 'convenio', 'num_registro', 'num_contrato',
-            'data_admissao', 'situacao', 'observacoes',
+            'data_admissao', 'validade_titulo', 'vencimento_titulo',
+            'situacao', 'observacoes',
         ]
         widgets = {
             'data_nascimento': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
             'data_admissao': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
+            'validade_titulo': forms.NumberInput(attrs={
+                'min': '1',
+                'placeholder': 'Ex: 6, 12, 24 meses',
+            }),
+            # Calculado pelo sistema (admissão + validade): exibido, mas não editável
+            'vencimento_titulo': forms.DateInput(format='%Y-%m-%d', attrs={
+                'type': 'date',
+                'readonly': True,
+                'style': 'background:#f5f5f5; cursor:not-allowed;',
+            }),
             'observacoes': forms.Textarea(attrs={'rows': 4, 'style': 'resize: none;'}),
         }
 

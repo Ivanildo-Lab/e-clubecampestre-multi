@@ -88,6 +88,42 @@
     </div>
 </div>
 
+<div class="row">
+    <!-- Títulos vencidos e a vencer -->
+    <div class="col-xs-12">
+        <div class="box box-warning">
+            <div class="box-header with-border">
+                <h3 class="box-title">
+                    <i class="fa fa-id-card"></i> Títulos de Sócios — Vencidos e a Vencer (30 dias)
+                </h3>
+            </div>
+            <div class="box-body table-responsive no-padding">
+                <table class="table table-hover">
+                    <tbody>
+                        <tr><th>Sócio</th><th>Nº do Título (Contrato)</th><th>Vencimento</th><th>Situação</th></tr>
+                        {% for item in titulos_vencendo %}
+                        <tr>
+                            <td>{{ item.socio.nome }}</td>
+                            <td>{{ item.socio.num_contrato|default:"—" }}</td>
+                            <td>{{ item.vencimento|date:"d/m/Y" }}</td>
+                            <td>
+                                {% if item.vencido %}
+                                    <span class="label label-danger">{{ item.status }}</span>
+                                {% else %}
+                                    <span class="label label-warning">{{ item.status }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="4" class="text-center">Nenhum título vencido ou vencendo nos próximos 30 dias.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
 {% endblock %}
 
 {% block scripts %}

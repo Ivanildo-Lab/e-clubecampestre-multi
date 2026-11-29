@@ -95,7 +95,33 @@ class HomeView(LoginRequiredMixin, TemplateView):
         context['inadimplentes'] = pendentes_e_atrasadas.filter(
             status='ATRASADA'
         ).select_related('socio').order_by('data_vencimento')[:10]
-        
+
+        # --- TÍTULOS VENCIDOS E A VENCER (PRÓXIMOS 30 DIAS) ---
+        hoje_data = timezone.localdate()
+        limite_vencimento = hoje_data + timezone.timedelta(days=30)
+        socios_com_titulo = socios_da_empresa.filter(
+            vencimento_titulo__isnull=False,
+            situacao='ATIVO',
+            vencimento_titulo__lte=limite_vencimento,
+        ).order_by('vencimento_titulo')[:15]
+
+        titulos_vencendo = []
+        for socio_titulo in socios_com_titulo:
+            dias = (socio_titulo.vencimento_titulo - hoje_data).days
+            if dias < 0:
+                status = f'Vencido há {abs(dias)} dia(s)'
+            elif dias == 0:
+                status = 'Vence hoje'
+            else:
+                status = f'Vence em {dias} dia(s)'
+            titulos_vencendo.append({
+                'socio': socio_titulo,
+                'vencimento': socio_titulo.vencimento_titulo,
+                'status': status,
+                'vencido': dias < 0,
+            })
+        context['titulos_vencendo'] = titulos_vencendo
+
         return context
 
 class LandingPageView(TemplateView):

@@ -138,6 +138,15 @@
                     <div class="form-group">{{ form.categoria.label_tag }} {{ form.categoria }}</div>
                     <div class="form-group">{{ form.convenio.label_tag }} {{ form.convenio }}</div>
                     <div class="form-group">{{ form.data_admissao.label_tag }} {{ form.data_admissao }}</div>
+                    <div class="form-group">
+                        {{ form.validade_titulo.label_tag }} {{ form.validade_titulo }}
+                        {% if form.validade_titulo.help_text %}<p class="help-block">{{ form.validade_titulo.help_text }}</p>{% endif %}
+                        {% if form.validade_titulo.errors %}<span class="text-red">{{ form.validade_titulo.errors|join:", " }}</span>{% endif %}
+                    </div>
+                    <div class="form-group">
+                        {{ form.vencimento_titulo.label_tag }} {{ form.vencimento_titulo }}
+                        <p class="help-block">Calculado automaticamente (admissão + validade).</p>
+                    </div>
                     <div class="form-group">{{ form.situacao.label_tag }} {{ form.situacao }}</div>
                 </div>
             </div>
@@ -174,6 +183,37 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+
+    // Prévia do vencimento do título: admissão + validade (meses)
+    const admissaoInput = document.getElementById('id_data_admissao');
+    const validadeInput = document.getElementById('id_validade_titulo');
+    const vencimentoInput = document.getElementById('id_vencimento_titulo');
+
+    function calcularVencimentoTitulo() {
+        if (!admissaoInput || !validadeInput || !vencimentoInput) return;
+        const partes = (admissaoInput.value || '').split('-');
+        const meses = parseInt(validadeInput.value, 10);
+        if (partes.length !== 3 || !meses || meses < 1) {
+            vencimentoInput.value = '';
+            return;
+        }
+        const anoOrig = parseInt(partes[0], 10);
+        const mesOrig = parseInt(partes[1], 10) - 1; // 0-11
+        const diaOrig = parseInt(partes[2], 10);
+        const mesTotal = mesOrig + meses;
+        const ano = anoOrig + Math.floor(mesTotal / 12);
+        const mes = mesTotal % 12; // 0-11
+        // Último dia do mês de destino (evita dia 31 em fevereiro)
+        const ultimoDia = new Date(ano, mes + 1, 0).getDate();
+        const dia = Math.min(diaOrig, ultimoDia);
+        const mm = String(mes + 1).padStart(2, '0');
+        const dd = String(dia).padStart(2, '0');
+        vencimentoInput.value = ano + '-' + mm + '-' + dd;
+    }
+
+    if (admissaoInput) admissaoInput.addEventListener('change', calcularVencimentoTitulo);
+    if (validadeInput) validadeInput.addEventListener('input', calcularVencimentoTitulo);
+    calcularVencimentoTitulo();
 });
 </script>
 {% endblock %}

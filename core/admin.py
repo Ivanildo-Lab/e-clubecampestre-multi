@@ -15,7 +15,7 @@ class DependenteInline(admin.TabularInline):
 
 @admin.register(Socio)
 class SocioAdmin(admin.ModelAdmin):
-    list_display = ('nome', 'num_registro', 'cpf', 'categoria', 'situacao')
+    list_display = ('nome', 'num_registro', 'num_contrato', 'categoria', 'validade_titulo', 'vencimento_titulo', 'situacao')
     search_fields = ('nome', 'cpf', 'num_registro')
     list_filter = ('situacao', 'categoria')
     inlines = [DependenteInline]
