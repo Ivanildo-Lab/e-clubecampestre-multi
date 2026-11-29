@@ -39,18 +39,19 @@ class SocioForm(forms.ModelForm):
         # REMOVEMOS a lógica de 'empresa = kwargs.pop...' 
         super().__init__(*args, **kwargs)
         
-        # Auto numeração: num_registro = último id + 1 para novos
+        # Auto numeração: num_registro = MÁXIMO existente + 1 (respeita legado)
         if not self.instance.pk and not self.initial.get('num_registro') and not self.data.get('num_registro'):
             try:
                 from core.models import Socio as SocioModel
-                ultimo = SocioModel.objects.order_by('-id').first()
-                proximo = (ultimo.id + 1) if ultimo else 1
-                # Garante que não colida com num_registro existente
+                from django.db.models import Max
+                max_atual = SocioModel.objects.aggregate(m=Max('num_registro'))['m']
+                proximo = (max_atual + 1) if max_atual is not None else 1
+                # Garante que não colida (ex: digitação manual)
                 while SocioModel.objects.filter(num_registro=proximo).exists():
                     proximo += 1
                 self.fields['num_registro'].initial = proximo
-                self.fields['num_registro'].help_text = f"Próximo disponível: {proximo} (id do último sócio +1)"
-            except:
+                self.fields['num_registro'].help_text = f"Próximo disponível: {proximo} (maior num_registro + 1)"
+            except Exception:
                 pass
 
         # A única responsabilidade deste __init__ é estilizar os campos
