@@ -2,9 +2,20 @@
 """
 Importa sócios e dependentes do sistema legado (exports .txt em cp1252, separados por ';').
 
-Uso:
+Uso (local):
   python manage.py import_socios_legado --dry-run --truncate   # só mostra o que faria
   python manage.py import_socios_legado --truncate             # limpa e importa de verdade
+
+Uso (VPS, banco em produção, sem --truncate):
+  python manage.py import_socios_legado --dir /tmp/legado --dry-run
+  python manage.py import_socios_legado --dir /tmp/legado --skip-existing
+
+Sobre a ligação Sócio -> Convênio / Categoria:
+  O export traz APENAS o código legado (CodConvenio / CodCategoria) — nunca um ID do banco.
+  O comando resolve código -> descrição (qryConvenios.txt / tabela CAT_NAMES), procura o
+  convênio/categoria pelo NOME no banco de DESTINO (escopo da empresa) e reusa o que já
+  existir, criando só os que faltarem. IDs diferentes entre bancos não afetam o vínculo.
+  Atenção: códigos sem linha/descrição no export de convênios viram vínculo nulo (reportado).
 
 Sobre a ligação Sócio -> Dependente:
   O export de dependentes TÉM a coluna CodCliente, que corresponde ao CodCliente do
@@ -27,6 +38,7 @@ import sys
 import unicodedata
 from collections import Counter
 from datetime import datetime, date
+from pathlib import Path
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -35,10 +47,12 @@ from django.utils import timezone
 from core.models import CategoriaSocio, Convenio, Dependente, Empresa, Socio
 from financeiro.models import Conta, LancamentoCaixa, Mensalidade
 
-# Caminhos padrão dos exports (pasta do projeto multi, onde os .txt foram gerados)
-DEFAULT_SOCIOS = r"F:\HD 1tb\Dados\Projetos\Desnvolvimento com IA\e-clubecampestre-multi\qrySociosTxt.txt"
-DEFAULT_DEPS = r"F:\HD 1tb\Dados\Projetos\Desnvolvimento com IA\e-clubecampestre-multi\qryDependentes.txt"
-DEFAULT_CONV = r"F:\HD 1tb\Dados\Projetos\Desnvolvimento com IA\e-clubecampestre-multi\qryConvenios.txt"
+# Pasta padrão dos exports (pasta do projeto multi, onde os .txt foram gerados).
+# Na VPS essa pasta não existe: use --dir /tmp/legado (ou qualquer outra pasta).
+DEFAULT_DIR = Path(r"F:\HD 1tb\Dados\Projetos\Desnvolvimento com IA\e-clubecampestre-multi")
+FILE_SOCIOS = "qrySociosTxt.txt"
+FILE_DEPS = "qryDependentes.txt"
+FILE_CONV = "qryConvenios.txt"
 
 # CodCategoria legado -> nome da categoria (todas já existem no banco, empresa 1)
 CAT_NAMES = {
@@ -137,23 +151,40 @@ class Command(BaseCommand):
             "limpa tabelas de sócios, dependentes e financeiro antes.")
 
     def add_arguments(self, parser):
-        parser.add_argument('--file', default=DEFAULT_SOCIOS, help='Caminho do export de sócios')
-        parser.add_argument('--dep-file', default=DEFAULT_DEPS, help='Caminho do export de dependentes')
-        parser.add_argument('--conv-file', default=DEFAULT_CONV, help='Caminho do export de convênios')
+        parser.add_argument('--dir', default=None,
+                            help='Pasta contendo os 3 exports .txt (sobrepõe os caminhos padrão). '
+                                 'Útil na VPS: --dir /tmp/legado')
+        parser.add_argument('--file', default=None, help='Caminho do export de sócios')
+        parser.add_argument('--dep-file', default=None, help='Caminho do export de dependentes')
+        parser.add_argument('--conv-file', default=None, help='Caminho do export de convênios')
         parser.add_argument('--empresa', type=int, default=1, help='ID da empresa (padrão: 1)')
         parser.add_argument('--dry-run', action='store_true', help='Não grava nada, só relata')
         parser.add_argument('--truncate', action='store_true',
                             help='Limpa lancamentos, mensalidades, contas, dependentes e sócios antes')
         parser.add_argument('--skip-dependentes', action='store_true', help='Importa só os sócios')
+        parser.add_argument('--skip-existing', action='store_true',
+                            help='Pula sócios/dependentes que já existem no banco de destino '
+                                 '(por CPF, ou por nome+nascimento quando não houver CPF). '
+                                 'Uso recomendado em banco de produção, sem --truncate.')
         parser.add_argument('--limit', type=int, default=None, help='Limita nº de sócios (teste)')
         parser.add_argument('--force', action='store_true',
                             help='Permite rodar sem --truncate mesmo com dados já existentes')
 
     # ------------------------------------------------------------------ #
+    @staticmethod
+    def _resolve_paths(options):
+        """Preenche file/dep-file/conv-file a partir de --dir quando não informados."""
+        base = Path(options['dir']) if options['dir'] else DEFAULT_DIR
+        for key, fname in (('file', FILE_SOCIOS), ('dep_file', FILE_DEPS), ('conv_file', FILE_CONV)):
+            if not options.get(key):
+                options[key] = str(base / fname)
+        return options
+
     def handle(self, *args, **options):
         self._utf8_stdout()
         dry = options['dry_run']
         empresa_id = options['empresa']
+        options = self._resolve_paths(options)
 
         if dry:
             self.stdout.write(self.style.WARNING("MODO DRY-RUN: nada será gravado"))
@@ -168,10 +199,11 @@ class Command(BaseCommand):
         # Aviso de segurança: rodar sem truncate em banco populado duplicaria pessoas
         if not options['truncate'] and not dry:
             existentes = Socio.objects.filter(empresa=empresa).count()
-            if existentes and not options['force']:
+            if existentes and not (options['force'] or options['skip_existing']):
                 self.stderr.write(self.style.ERROR(
                     f"Existem {existentes} sócios e --truncate não foi informado. "
-                    "Use --truncate (limpa e importa) ou --force (importa por cima)."))
+                    "Use --truncate (limpa e importa), --skip-existing (importa só o que falta) "
+                    "ou --force (importa por cima, pode duplicar)."))
                 return
 
         # 1. Limpeza
@@ -181,7 +213,7 @@ class Command(BaseCommand):
         # 2. Lê exports
         rows_socios = self.read_csv(options['file'], "sócios")
         rows_deps = [] if options['skip_dependentes'] else self.read_csv(options['dep_file'], "dependentes")
-        if rows_socios is None:
+        if rows_socios is None or rows_deps is None:
             return
         if options['limit']:
             rows_socios = rows_socios[:options['limit']]
@@ -193,11 +225,13 @@ class Command(BaseCommand):
 
         # 4. Sócios (monta CodCliente -> Sócio)
         cod_map, stats = self.import_socios(empresa, rows_socios, cat_map, conv_map, dry,
-                                            wipe=options['truncate'])
+                                            wipe=options['truncate'],
+                                            skip_existing=options['skip_existing'])
 
         # 5. Dependentes (usa o mapa + validação/fallback por nome)
         if rows_deps:
-            self.import_dependentes(cod_map, rows_deps, dry, stats)
+            self.import_dependentes(cod_map, rows_deps, dry, stats,
+                                    skip_existing=options['skip_existing'])
 
         # 6. Resumo
         self.report(stats, dry)
@@ -301,10 +335,13 @@ class Command(BaseCommand):
         return conv_map
 
     # ----------------------------- sócios ------------------------------ #
-    def import_socios(self, empresa, rows, cat_map, conv_map, dry, wipe=False):
+    def import_socios(self, empresa, rows, cat_map, conv_map, dry, wipe=False, skip_existing=False):
         """
         wipe=True: as tabelas serão (ou já foram) limpas, então unicidades não precisam
         considerar registros antigos — assim o dry-run reporta os mesmos números do run real.
+
+        skip_existing=True: pula linhas cujo CPF (ou nome+nascimento, se sem CPF) já existe
+        na empresa — importa só o que falta, sem duplicar, sem --truncate.
         """
         self.stdout.write("\n--- Sócios ---")
         stats = Counter()
@@ -318,6 +355,22 @@ class Command(BaseCommand):
                              .values_list('email', flat=True))
             used_contrato = set(Socio.objects.filter(empresa=empresa).exclude(num_contrato__isnull=True)
                                 .values_list('num_contrato', flat=True))
+
+        # Índice de existentes para --skip-existing (CPF normalizado, nome+nasc e nome único)
+        existentes_cpf, existentes_nome, existentes_sozinho = {}, {}, {}
+        if skip_existing and not wipe:
+            for e in Socio.objects.filter(empresa=empresa).only('id', 'nome', 'cpf', 'data_nascimento'):
+                if e.cpf:
+                    existentes_cpf[re.sub(r'\D', '', e.cpf)] = e
+                existentes_nome[(norm(e.nome), e.data_nascimento)] = e
+            # nome sozinho só quando é exclusivo no banco (evita casar pessoa errada)
+            por_nome = {}
+            for e in Socio.objects.filter(empresa=empresa).only('id', 'nome'):
+                por_nome.setdefault(norm(e.nome), []).append(e)
+            existentes_sozinho = {k: v[0] for k, v in por_nome.items() if len(v) == 1}
+            self.stdout.write(f"  --skip-existing: {len(existentes_cpf)} CPFs / "
+                              f"{len(existentes_nome)} nome+nasc / "
+                              f"{len(existentes_sozinho)} nome único já no banco")
 
         file_nums = [int(v) for v in ((r.get('NumRegistro') or '').strip() for r in rows)
                      if v.isdigit() and int(v) > 0]
@@ -333,6 +386,21 @@ class Command(BaseCommand):
                 if not nome:
                     stats['soc_sem_nome'] += 1
                     continue
+
+                # -- --skip-existing: já está no banco? pula (mantém cod_map p/ dependentes) --
+                if skip_existing and not wipe:
+                    raw_cpf = clean_cpf(row.get('CpfSocio'))
+                    raw_nasc = parse_date(row.get('DataNascimentoSocio'))
+                    achou = existentes_cpf.get(re.sub(r'\D', '', raw_cpf)) if raw_cpf else None
+                    if achou is None and raw_nasc:
+                        achou = existentes_nome.get((norm(nome), raw_nasc))
+                    if achou is None:
+                        # último recurso: nome exclusivo (cobre CPF placeholder + nasc ausente)
+                        achou = existentes_sozinho.get(norm(nome))
+                    if achou is not None:
+                        stats['soc_existentes'] += 1
+                        cod_map[cod] = achou
+                        continue
 
                 # -- num_registro: legado > CodCliente > sequencial --
                 num = 0
@@ -459,6 +527,9 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Sócios: {stats['soc_criados']} criados, {stats['soc_sem_nome']} pulados (sem nome), "
             f"{stats['soc_erros']} erro(s)")
+        if stats['soc_existentes']:
+            self.stdout.write(self.style.NOTICE(
+                f"  já existentes (pulados por --skip-existing): {stats['soc_existentes']}"))
         if stats['num_por_codcliente'] or stats['num_sequencial']:
             self.stdout.write(f"  num_registro gerado: {stats['num_por_codcliente']} pelo CodCliente, "
                               f"{stats['num_sequencial']} sequencial")
@@ -477,9 +548,23 @@ class Command(BaseCommand):
         return cod_map, stats
 
     # -------------------------- dependentes ---------------------------- #
-    def import_dependentes(self, cod_map, rows, dry, stats):
+    def import_dependentes(self, cod_map, rows, dry, stats, skip_existing=False):
         self.stdout.write("\n--- Dependentes ---")
         seen = set()
+
+        # Índice de existentes para --skip-existing: (titular_id, nome, nasc)
+        existentes = set()
+        if skip_existing:
+            # dry-run preenche o cod_map com SocioFake; só ids reais entram no filtro
+            titulares_ids = [s.pk for s in cod_map.values()
+                             if isinstance(s, Socio) and s.pk]
+            if titulares_ids:
+                existentes = set(
+                    Dependente.objects.filter(socio_titular__in=titulares_ids)
+                    .values_list('socio_titular_id', 'nome', 'data_nascimento')
+                )
+            self.stdout.write(f"  --skip-existing: {len(existentes)} dependentes já no banco "
+                              "(dos titulares do mapa)")
         for idx, row in enumerate(rows, start=2):
             try:
                 cod = (row.get('CodCliente') or '').strip()
@@ -524,6 +609,11 @@ class Command(BaseCommand):
                 if not parse_date(row.get('DatanascimentoDep')):
                     stats['dep_nasc_padrao'] += 1
 
+                # --skip-existing: já existe este dependente neste titular? pula
+                if skip_existing and (socio.id, nome_dep[:255], data_nasc) in existentes:
+                    stats['dep_existentes'] += 1
+                    continue
+
                 if not dry:
                     with transaction.atomic():
                         Dependente.objects.create(
@@ -544,6 +634,9 @@ class Command(BaseCommand):
             f"Dependentes: {stats['dep_criados']} criados, {stats['dep_sem_socio']} sem sócio, "
             f"{stats['dep_sem_nome']} sem nome, {stats['dep_duplicado']} duplicado(s), "
             f"{stats['dep_erros']} erro(s)")
+        if stats['dep_existentes']:
+            self.stdout.write(self.style.NOTICE(
+                f"  já existentes (pulados por --skip-existing): {stats['dep_existentes']}"))
         if stats['dep_vinculo_por_nome']:
             self.stdout.write(f"  vinculados por nome (fallback): {stats['dep_vinculo_por_nome']}")
         if stats['dep_nasc_padrao']:
@@ -560,9 +653,11 @@ class Command(BaseCommand):
         self.stdout.write("\n=== RESUMO ===")
         pares = [
             ("Sócios criados", stats['soc_criados']),
+            ("Sócios já existentes (pulados)", stats['soc_existentes']),
             ("Sócios pulados (sem nome)", stats['soc_sem_nome']),
             ("Sócios com erro", stats['soc_erros']),
             ("Dependentes criados", stats['dep_criados']),
+            ("Dependentes já existentes (pulados)", stats['dep_existentes']),
             ("Dependentes sem sócio", stats['dep_sem_socio']),
             ("Dependentes sem nome", stats['dep_sem_nome']),
             ("Dependentes duplicados", stats['dep_duplicado']),
@@ -580,6 +675,8 @@ class Command(BaseCommand):
         self.stdout.write("\n--- Verificação no banco ---")
         self.stdout.write(f"  core_socio: {Socio.objects.count()}")
         self.stdout.write(f"  core_dependente: {Dependente.objects.count()}")
+        self.stdout.write(f"  core_convenio: {Convenio.objects.count()}")
+        self.stdout.write(f"  core_categoriasocio: {CategoriaSocio.objects.count()}")
         self.stdout.write(f"  financeiro_mensalidade: {Mensalidade.objects.count()}")
         self.stdout.write(f"  financeiro_conta: {Conta.objects.count()}")
         self.stdout.write(f"  financeiro_lancamentocaixa: {LancamentoCaixa.objects.count()}")
