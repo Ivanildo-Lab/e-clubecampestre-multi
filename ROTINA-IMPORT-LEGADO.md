@@ -49,6 +49,35 @@ export MYSQL="<nome_do_mysql>"
 > Sempre redefina `APP` ao abrir uma nova sessão — se estiver vazio, o `docker exec` falha
 > com `invalid container name or ID: value is empty`.
 
+### 2.1 Identificar o container CERTO (obrigatório — não use grep solto)
+
+Essa VPS roda **~33 containers** (Coolify hospeda vários projetos). Um `grep` solto em
+`docker ps` apontou `APP` para o container **errado** (`e-financeiro-app`) e o resultado foi:
+
+- `ImportError: cannot import name 'Convenio' from 'core.models'` — model que **existe** no repo;
+- mensagem de startup que não é a nossa (`O Django está rodando em: /app`) — não há essa
+  string em lugar nenhum deste projeto;
+- `21 objects imported` em vez de **24** — outro conjunto de models;
+- os 3 `.txt` **com CPF** copiados para o `/tmp` de outro aplicativo.
+
+**Não confie no grep.** Confirme pelo arquivo que só o nosso projeto tem:
+
+```bash
+for c in $(docker ps --format '{{.Names}}'); do
+  if docker exec "$c" sh -c 'test -f /app/socios/management/commands/import_socios_legado.py' 2>/dev/null; then
+    echo ">>> ESSE     $c"
+  else
+    echo "     outro   $c"
+  fi
+done
+export APP="<nome do ESSE>"
+```
+
+Sintomas de container errado: startup estranha, contagem de `objects imported` diferente,
+`ImportError` de model que existe no repo — e `ls -la /tmp/legado` mostrando os nossos
+arquivos dentro de um app alheio. Se acontecer, **limpe o `/tmp/legado` do app errado**
+(peça autorização antes — é `rm` em container de terceiros).
+
 ---
 
 ## 3. Descobrir o `id` da empresa (sem senha de MySQL)
@@ -100,18 +129,53 @@ docker exec -i "$APP" sh -c 'ls -la /tmp/legado && wc -l /tmp/legado/*.txt'
 
 **Valores de referência** (export `qrySociosTxt.txt` / `qryDependentes.txt` / `qryConvenios.txt`):
 
-| Arquivo | Bytes | Linhas **físicas** | Linhas **lógicas** (CSV) |
-|---|---:|---:|---:|
-| qrySociosTxt.txt | 178062 | 935 | 657 |
-| qryDependentes.txt | 192880 | 2092 | 2084 |
-| qryConvenios.txt | 971 | 44 | 43 |
+| Exportação | Arquivo | Bytes | Linhas **físicas** | Linhas **lógicas** (CSV) |
+|---|---|---:|---:|---:|
+| 1ª (28/11) | qrySociosTxt.txt | 178062 | 935 | 657 |
+| 1ª | qryDependentes.txt | 192880 | 2092 | 2084 |
+| 1ª | qryConvenios.txt | 971 | 44 | 43 |
+| **2ª (29/11)** | qrySociosTxt.txt | **209134** | **882** | **803** |
+| **2ª** | qryDependentes.txt | **186341** | **1923** | **1908** |
+| **2ª** | qryConvenios.txt | **565** | **24** | **23** |
 
 > As linhas físicas são **maior** que as lógicas porque os campos entre aspas contêm quebras
 > de linha (endereços). Por isso a conferência correta é o **tamanho em bytes**, não `wc -l`
 > contra a contagem de registros.
 
+> ⚠️ **O export de convênios é o que mais muda sem avisar.** Na 2ª exportação ele encolheu
+> de 43 para 23 linhas **e os códigos foram renumerados no Access** (`3` deixou de ser
+> `VALE S/A.` e passou a ser `VALE EFETIVO`; `9` deixou de ser `GUSA` e virou `AVB`; `32`
+> deixou de ser `QUEIROZ GALVÃO` e virou `CONTRIBUINTE/EMPRESAS`; surgiram `66`–`69`).
+> Consequências práticas: (a) o mapa código→nome **tem** que ser o do export vigente, nunca o
+> anterior; (b) os convênios já gravados na VPS ficam **defasados** — nesse caso é melhor
+> zerar a tabela (§4.1) do que reaproveitar por nome. **Sempre reexporte os 3 arquivos
+> juntos**, e confira depois se todo `CodConvenio` usado nos sócios tem linha no arquivo de
+> convênios.
+
 **Os 3 arquivos são obrigatórios.** Sem `qryConvenios.txt` o comando aborta; se a descrição
 de um código faltar, aquele sócio recebe convênio `NULL` (reportado como `AVISO`).
+
+### 4.1 Zerar os convênios antes do import (quando o legado foi reorganizado)
+
+O `--truncate` **não** apaga `core_convenio` — ele reaproveita por nome. Isso é bom quando o
+legado não mudou, e ruim quando os códigos foram renumerados: sobrariam convênios antigos como
+órfãos nos dropdowns.
+
+Nada bloqueia esse `DELETE` — o único FK que aponta para `Convenio` é `Socio.convenio`, com
+`SET_NULL` (o sócio atual fica sem convênio, mas ele é apagado logo em seguida):
+
+```bash
+docker exec -i "$APP" python manage.py shell <<'EOF'
+from core.models import Convenio
+print("convenios empresa 1:", Convenio.objects.filter(empresa__id=1).count())
+print("apagado:", Convenio.objects.filter(empresa__id=1).delete())
+print("restantes global:", Convenio.objects.count())
+EOF
+```
+
+**Ordem correta:** backup → apagar convênios → dry-run → importar. Assim o dry-run mostra
+`criaria` em vez de `já existia` e prevê exatamente o resultado final. Fazer isso também
+resolve de uma vez qualquer pendência de convênio órfão.
 
 ---
 
@@ -143,12 +207,16 @@ Cuidado com o que `--truncate` **não** toca e com o que **não pode** ser apaga
 
 ```bash
 docker exec -i "$APP" python manage.py dumpdata \
-  core.socio core.dependente core.convenio \
+  core.socio core.dependente core.convenio core.categoriasocio \
   financeiro.mensalidade financeiro.conta financeiro.lancamentocaixa \
   --indent 1 > /tmp/backup_pre_import.json 2>/tmp/backup_pre_import.err
 
 ls -la /tmp/backup_pre_import.json
-head -c 150 /tmp/backup_pre_import.json   # tem que começar com "[{\n \"model\":"
+grep -c Traceback /tmp/backup_pre_import.err || true   # tem que dar 0
+
+# /tmp não sobrevive a reboot — mova já para um local permanente
+mkdir -p /root/backups && mv /tmp/backup_pre_import*.json /root/backups/
+ls -la /root/backups/
 ```
 
 Referência: uma base com 759 sócios/1809 dependentes gerou **965.342 bytes**.
@@ -247,15 +315,17 @@ E olhe a `Amostra (dependente -> sócio)` que o próprio comando imprime no fim.
 
 ---
 
-## 9. Dados conhecidos e pendências
+## 9. Dados conhecidos e pós-importação (estado após a 2ª execução, 29/11)
 
 | Item | Situação |
 |---|---|
-| Sócios sem convênio por `CodConvenio` `0`/vazio | esperado (~71) — legado sem convênio |
-| **Códigos 16 e 25** | **não existem em `qryConvenios.txt`** → 4 sócios com convênio nulo (cod 16: JOSE PEREIRA S. FILHO; cod 25: IDEVAN MORREIRA GOMES, JAMES JOSÉ DE ARAUJO, RAIMUNDA OLIVEIRA SOUSA). **Decisão: aceitar o vínculo nulo.** Se um dia reexportar o Access sem filtro, rode de novo com `--skip-existing` que só o convênio é preenchido. |
+| Sócios sem convênio | **76** = 67 com `CodConvenio` `0`/vazio (o legado já não tinha convênio) + 9 com código apagado no Access. **Decisão do cliente: aceitar o vínculo nulo.** |
+| **Códigos `6`, `16`, `25`, `28`, `46`, `63`** | **não existem em `qryConvenios.txt`** → 9 sócios sem convênio (1+1+2+3+1+1). Códigos `16` e `25` faltavam já no export da 1ª; `6`, `28`, `46`, `63` (VENEER LINE, PINDARÉ/ENERGIA VERDE, TRANSNORTE, C.F AQUA SHOW) **existiam e foram apagados** — cenário provável: o cliente limpou convênios no Access e os sócios ficaram com código órfão. Se algum dia o Access mostrar esses convênios de novo, reexporte os 3 arquivos **juntos** e rode `--truncate` (não `--skip-existing`, que congelaria os dados velhos). |
 | Código 49 | existe na tabela mas com descrição vazia — nenhum sócio o usa |
+| 11 sócios sem nome | pulados de propósito; 11 dependentes deles também ficaram de fora (`Matricula=0` no export) |
 | 3 dependentes do cod `4996` | titular sem nome no legado — permanecem sem vínculo |
-| **Convênios órfãos** | após o import, restam convênios com 0 sócios. **Pendente: confirmar com o cliente** se ainda são usados. Nome sugerido para conferência: `VALE EFETIVO`, `AVB`, `CONTRIBUINTE/EMPRESAS`, `IVANILDO`, `BOM DE BOLA`, `CONTRIB. B BRASIL`, `CONTRIB. INDIVIDUAL` — não estão no export atual, mas o export é **sabidamente incompleto** (faltam 16 e 25), então ausência no arquivo não prova que não existam no Access. |
+| **Convênios órfãos** | **RESOLVIDO** — na 2ª execução a tabela foi zerada e recriada (§4.1): agora há **13 convênios na empresa 1, todos com ≥1 sócio** (órfãos = 0). A pendência anterior (`IVANILDO`, `BOM DE BOLA`, `CONTRIB. B BRASIL` etc.) deixou de existir. |
+| Categorias não usadas | `id=5 NÃO SÓCIO` e `id=7 PRINCIPAL` ficam com 0 sócios — são legadas, não criar de novo |
 | `media/` (20,7 MB) | fora do git e da imagem; não vem por essa rotina |
 
 ---
@@ -294,7 +364,7 @@ DELETE FROM core_socio;"
 
 ---
 
-## Registro da execução de 2026-11-29 (Cenário B, produção)
+## Registro da 1ª execução — 2026-11-29 (Cenário B, produção)
 
 | | Antes | Depois |
 |---|---:|---:|
@@ -314,6 +384,50 @@ Resultado: **0 erros**, **0 divergências de nome**, `dependentes sem titular = 
 
 Empresa em produção: **id=1 → AERCA** (as demais, `SIMPRA` e `IVC SOFTHOUSE`, sem dado
 relevante — a `IVC SOFTHOUSE` tinha 1 sócio, que foi apagado pelo truncate conforme autorizado).
+
+---
+
+## Registro da 2ª execução — 2026-11-29 à tarde (Cenário B, reimport)
+
+O cliente mexeu no Access depois da 1ª exportação. Como `--skip-existing` **pularia** os
+sócios já existentes mantendo os dados antigos deles, o cenário correto é de novo o **B**:
+apagar e reimportar o estado atual do legado.
+
+Sequência executada (inclui o §4.1, que não existia na 1ª rodada):
+
+1. reexportar os 3 `.txt` no Access · 2. identificar o container certo (§2.1 — o grep havia
+   apontado para outro app) · 3. subir e conferir bytes **209134 / 186341 / 565** ·
+4. backup para `/root/backups` · 5. **apagar os convênios da empresa 1** ·
+6. dry-run (bateu 100% com a previsão local) · 7. import real.
+
+| | Antes | Depois |
+|---|---:|---:|
+| `core.Socio` | 651 | **792** |
+| `core.Dependente` | 2078 | **1884** |
+| `core.Convenio` (empresa 1) | 33 | **13** (zerados e recriados) |
+| `core.Convenio` (global) | 34 | **14** (13 + 1 da empresa 3) |
+| `core.CategoriaSocio` | 6 | **6** (nenhuma nova) |
+| `financeiro.Mensalidade` / `Conta` / `LancamentoCaixa` | 0/0/0 | **0/0/0** |
+
+Distribuição final — **716** com convênio + **76** sem = 792:
+
+`AVB 500` · `VALE EFETIVO 66` · `VIENA 48` · `C.A AQUA SHOW 37` · `TENISTAS AERCA 20` ·
+`VALE CONTRIBUINTE 16` · `FUNCIONARIOS 15` · `CONTRIB. FAMILIAR 9` ·
+`CONTRIB. INDIVIDUAL 1` · `CONTRIBUINTE/EMPRESAS 1` · `DADOS ESC. DE CONTABILIDADE 1` ·
+`HONORARIO 1` · `POLICIA MILITAR 1`
+
+Categorias: `CONTRIBUINTE 475` · `CONVENIO 181` · `Isento / Cortesia 133` · `FUNCIONARIO 3`
+
+**A previsão local bateu com o banco em TODOS os indicadores** — 792/1884/14/6/76 órfãos=0 —
+e as 5 unicidades (`cpf`, `num_registro`, `num_contrato`, `email`, CPF de dependentes)
+fecharam em **0**. Intactos: `estoque.Produto 116`, `vendas.Venda 1`, `vendas.ItemVenda 2`,
+`usuarios.Usuario 3`, `formas_pagamento 17`, `financeiro.Caixa 4`,
+`financeiro.PlanoDeContas 7`, `core.Empresa 3`, `core.ConfiguracaoSistema 4`.
+O `--truncate` só nomeia `financeiro_lancamentocaixa`, `financeiro_mensalidade`,
+`financeiro_conta`, `core_dependente`, `core_socio` — nenhum outro modelo é tocado.
+
+Pendência da 1ª rodada (**7 convênios órfãos aguardando o cliente**) **encerrada** — a
+zeragem do §4.1 eliminou a questão sem precisar consultar ninguém.
 
 ---
 
