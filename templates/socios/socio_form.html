@@ -80,26 +80,33 @@
             <div class="box box-success">
                 <div class="box-header with-border">
                     <h3 class="box-title">Dependentes</h3>
+                    <div class="box-tools pull-right">
+                        <button type="button" id="btn-add-dependente" class="btn btn-sm btn-success">
+                            <i class="fa fa-plus"></i> Adicionar Dependente
+                        </button>
+                    </div>
                 </div>
                 <div class="box-body table-responsive no-padding">
                     {{ dependente_formset.management_form }}
-                    <table class="table table-hover">
+                    <table class="table table-hover" id="tabela-dependentes">
                         <thead>
                             <tr>
                                 <th style="min-width: 200px;">Nome</th>
                                 <th style="min-width: 150px;">Nascimento</th>
                                 <th style="min-width: 150px;">Parentesco</th>
                                 <th style="min-width: 150px;">CPF</th>
+                                <th>Foto</th>
                                 <th>Excluir?</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for form_dep in dependente_formset %}
-                                <tr>
+                                <tr class="dependente-row">
                                     <td>{{ form_dep.id }}{{ form_dep.nome }}</td>
                                     <td>{{ form_dep.data_nascimento }}</td>
                                     <td>{{ form_dep.parentesco }}</td>
                                     <td>{{ form_dep.cpf }}</td>
+                                    <td>{{ form_dep.foto }}</td>
                                     <td>
                                         {% if form_dep.instance.pk %}
                                             {{ form_dep.DELETE }}
@@ -109,6 +116,13 @@
                             {% endfor %}
                         </tbody>
                     </table>
+                    <div class="help-block">
+                        <small class="text-muted">
+                            <i class="fa fa-info-circle"></i> 
+                            Preencha os campos acima e clique em "Salvar Sócio" para gravar os dependentes. 
+                            Use o botão "Adicionar Dependente" para incluir mais linhas.
+                        </small>
+                    </div>
                 </div>
             </div>
         </div>
@@ -133,7 +147,18 @@
             <div class="box box-danger">
                 <div class="box-header with-border"><h3 class="box-title">Dados do Clube</h3></div>
                 <div class="box-body">
-                    <div class="form-group">{{ form.num_registro.label_tag }} {{ form.num_registro }}</div>
+                    <div class="form-group">
+                        {{ form.num_registro.label_tag }} 
+                        <div class="input-group">
+                            {{ form.num_registro }}
+                            <span class="input-group-btn">
+                                <button type="button" id="btn-ver-ultimo-registro" class="btn btn-info" title="Ver último número usado">
+                                    <i class="fa fa-search"></i> Ver último
+                                </button>
+                            </span>
+                        </div>
+                        {% if form.num_registro.help_text %}<p class="help-block">{{ form.num_registro.help_text }}</p>{% endif %}
+                    </div>
                     <div class="form-group">{{ form.num_contrato.label_tag }} {{ form.num_contrato }}</div>
                     <div class="form-group">{{ form.categoria.label_tag }} {{ form.categoria }}</div>
                     <div class="form-group">{{ form.convenio.label_tag }} {{ form.convenio }}</div>
@@ -214,6 +239,92 @@ document.addEventListener('DOMContentLoaded', function() {
     if (admissaoInput) admissaoInput.addEventListener('change', calcularVencimentoTitulo);
     if (validadeInput) validadeInput.addEventListener('input', calcularVencimentoTitulo);
     calcularVencimentoTitulo();
+
+    // ===== ADICIONAR DEPENDENTES DINAMICAMENTE =====
+    const tabela = document.getElementById('tabela-dependentes');
+    const btnAdd = document.getElementById('btn-add-dependente');
+    const totalForms = document.getElementById('id_dependentes-TOTAL_FORMS');
+
+    function atualizarIndices() {
+        const rows = tabela.querySelectorAll('tbody tr.dependente-row');
+        rows.forEach((row, index) => {
+            row.querySelectorAll('input, select, textarea').forEach(input => {
+                // Atualiza name e id: dependentes-0-nome -> dependentes-1-nome
+                input.name = input.name.replace(/dependentes-\d+-/, `dependentes-${index}-`);
+                if (input.id) {
+                    input.id = input.id.replace(/id_dependentes-\d+-/, `id_dependentes-${index}-`);
+                }
+                // Atualiza labels
+                const label = row.querySelector(`label[for="${input.id}"]`);
+                if (label) {
+                    label.htmlFor = input.id;
+                }
+            });
+            // Atualiza o DELETE checkbox name/id se existir
+            row.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+                if (cb.name.includes('DELETE')) {
+                    cb.name = cb.name.replace(/dependentes-\d+-/, `dependentes-${index}-`);
+                    if (cb.id) cb.id = cb.id.replace(/id_dependentes-\d+-/, `id_dependentes-${index}-`);
+                }
+            });
+        });
+    }
+
+    function criarLinhaDependente(index) {
+        const tr = document.createElement('tr');
+        tr.className = 'dependente-row';
+        // Campos vazios baseados no formset vazio (extra)
+        tr.innerHTML = `
+            <td><input type="text" name="dependentes-${index}-nome" id="id_dependentes-${index}-nome" class="form-control" required></td>
+            <td><input type="date" name="dependentes-${index}-data_nascimento" id="id_dependentes-${index}-data_nascimento" class="form-control"></td>
+            <td>
+                <select name="dependentes-${index}-parentesco" id="id_dependentes-${index}-parentesco" class="form-control" required>
+                    <option value="" selected>---------</option>
+                    <option value="CONJUGE">Cônjuge</option>
+                    <option value="FILHO">Filho(a)</option>
+                    <option value="PAI">Pai</option>
+                    <option value="MAE">Mãe</option>
+                    <option value="OUTRO">Outro</option>
+                </select>
+            </td>
+            <td><input type="text" name="dependentes-${index}-cpf" id="id_dependentes-${index}-cpf" class="form-control"></td>
+            <td><input type="file" name="dependentes-${index}-foto" id="id_dependentes-${index}-foto" class="form-control" accept="image/*"></td>
+            <td></td>
+        `;
+        return tr;
+    }
+
+    if (btnAdd && tabela && totalForms) {
+        btnAdd.addEventListener('click', function() {
+            const currentTotal = parseInt(totalForms.value, 10);
+            const novaLinha = criarLinhaDependente(currentTotal);
+            tabela.querySelector('tbody').appendChild(novaLinha);
+            totalForms.value = currentTotal + 1;
+            atualizarIndices();
+        });
+    }
+
+    // ===== VER ÚLTIMO REGISTRO =====
+    const btnVerUltimo = document.getElementById('btn-ver-ultimo-registro');
+    const numRegistroInput = document.getElementById('id_num_registro');
+
+    if (btnVerUltimo && numRegistroInput) {
+        btnVerUltimo.addEventListener('click', function() {
+            fetch('{% url "socios:ultimo_num_registro" %}')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.ultimo !== null) {
+                        alert(`Último número de registro usado: ${data.ultimo}\nPróximo sugerido: ${data.ultimo + 1}`);
+                    } else {
+                        alert('Nenhum sócio cadastrado ainda. O primeiro será 1.');
+                    }
+                })
+                .catch(err => {
+                    console.error(err);
+                    alert('Erro ao buscar último número. Tente novamente.');
+                });
+        });
+    }
 });
 </script>
 {% endblock %}

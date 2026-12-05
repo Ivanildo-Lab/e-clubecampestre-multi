@@ -436,4 +436,17 @@ class SocioPDFView(LoginRequiredMixin, View):
         except Exception as e:
             messages.error(request, f"Ocorreu um erro ao gerar o PDF: {e}")
             return redirect('socios:lista_socios')
-        
+         
+         
+from django.http import JsonResponse
+from django.db.models import Max
+
+class UltimoNumRegistroView(LoginRequiredMixin, View):
+    """Retorna o maior num_registro da empresa do usuário (AJAX)."""
+    def get(self, request):
+        empresa = request.user.empresa
+        if not empresa:
+            return JsonResponse({'ultimo': None, 'erro': 'Usuário sem empresa'})
+        max_atual = Socio.objects.filter(empresa=empresa).aggregate(m=Max('num_registro'))['m']
+        return JsonResponse({'ultimo': max_atual})
+

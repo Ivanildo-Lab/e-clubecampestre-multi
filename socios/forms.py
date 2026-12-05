@@ -34,10 +34,17 @@ class SocioForm(forms.ModelForm):
             }),
             'observacoes': forms.Textarea(attrs={'rows': 4, 'style': 'resize: none;'}),
         }
+        labels = {
+            'num_registro': 'Matrícula / Nº Registro',
+        }
 
     def __init__(self, *args, **kwargs):
         # REMOVEMOS a lógica de 'empresa = kwargs.pop...' 
         super().__init__(*args, **kwargs)
+        
+        # Torna convênio opcional no formulário também
+        self.fields['convenio'].required = False
+        self.fields['convenio'].empty_label = "Selecione um convênio (opcional)"
         
         # Auto numeração: num_registro = MÁXIMO existente + 1 (respeita legado)
         if not self.instance.pk and not self.initial.get('num_registro') and not self.data.get('num_registro'):
@@ -74,6 +81,8 @@ class DependenteForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Torna data_nascimento opcional
+        self.fields['data_nascimento'].required = False
         for field_name, field in self.fields.items():
             field.widget.attrs['class'] = 'form-control'
         self.fields['foto'].widget.attrs.pop('class', None)

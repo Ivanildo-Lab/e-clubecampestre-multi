@@ -173,7 +173,11 @@ class Socio(models.Model):
 class Dependente(models.Model):
     socio_titular = models.ForeignKey(Socio, on_delete=models.CASCADE, related_name='dependentes')
     nome = models.CharField(max_length=255, verbose_name="Nome Completo")
-    data_nascimento = models.DateField(verbose_name="Data de Nascimento")
+    data_nascimento = models.DateField(
+        blank=True, 
+        null=True,
+        verbose_name="Data de Nascimento"
+    )
     cpf = models.CharField(max_length=14, unique=True, blank=True, null=True, verbose_name="CPF")
     class TipoParentesco(models.TextChoices):
         CONJUGE = 'CONJUGE', 'Cônjuge'
