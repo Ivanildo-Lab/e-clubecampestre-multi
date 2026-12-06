@@ -116,8 +116,8 @@ class Socio(models.Model):
         SUSPENSO = 'SUSPENSO', 'Suspenso'
         CANCELADO = 'CANCELADO', 'Cancelado'
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE) 
-    num_registro = models.IntegerField(unique=True, help_text="Número de registro único do sócio.")
-    num_contrato = models.IntegerField(unique=True, blank=True, null=True, help_text="Número do contrato, se aplicável.")
+    num_registro = models.IntegerField(help_text="Número de registro único do sócio (por empresa).")
+    num_contrato = models.IntegerField(blank=True, null=True, help_text="Número do contrato, se aplicável.")
     categoria = models.ForeignKey(CategoriaSocio, on_delete=models.PROTECT, related_name='socios')
     convenio = models.ForeignKey(Convenio, on_delete=models.SET_NULL, blank=True, null=True, related_name='socios')
     nome = models.CharField(max_length=255, verbose_name="Nome Completo")
@@ -168,6 +168,8 @@ class Socio(models.Model):
         verbose_name = "Sócio"
         verbose_name_plural = "Sócios"
         ordering = ['nome']
+        # Matrícula e contrato únicos POR EMPRESA (não global)
+        unique_together = ('empresa', 'num_registro')
 
 # Modelo de Dependente
 class Dependente(models.Model):

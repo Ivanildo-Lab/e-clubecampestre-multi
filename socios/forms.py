@@ -39,25 +39,29 @@ class SocioForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
-        # REMOVEMOS a lógica de 'empresa = kwargs.pop...' 
+        # Recebe a empresa para filtrar a numeração por empresa
+        empresa = kwargs.pop('empresa', None)
         super().__init__(*args, **kwargs)
         
         # Torna convênio opcional no formulário também
         self.fields['convenio'].required = False
         self.fields['convenio'].empty_label = "Selecione um convênio (opcional)"
         
-        # Auto numeração: num_registro = MÁXIMO existente + 1 (respeita legado)
+        # Auto numeração: num_registro = MÁXIMO da EMPRESA + 1 (respeita legado)
         if not self.instance.pk and not self.initial.get('num_registro') and not self.data.get('num_registro'):
             try:
                 from core.models import Socio as SocioModel
                 from django.db.models import Max
-                max_atual = SocioModel.objects.aggregate(m=Max('num_registro'))['m']
+                qs = SocioModel.objects.all()
+                if empresa:
+                    qs = qs.filter(empresa=empresa)
+                max_atual = qs.aggregate(m=Max('num_registro'))['m']
                 proximo = (max_atual + 1) if max_atual is not None else 1
                 # Garante que não colida (ex: digitação manual)
-                while SocioModel.objects.filter(num_registro=proximo).exists():
+                while qs.filter(num_registro=proximo).exists():
                     proximo += 1
                 self.fields['num_registro'].initial = proximo
-                self.fields['num_registro'].help_text = f"Próximo disponível: {proximo} (maior num_registro + 1)"
+                self.fields['num_registro'].help_text = f"Próximo disponível: {proximo} (maior num_registro da empresa + 1)"
             except Exception:
                 pass
 

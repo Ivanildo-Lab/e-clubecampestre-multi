@@ -91,6 +91,11 @@ class SocioCreateView(LoginRequiredMixin, CreateView):
     template_name = 'socios/socio_form.html'
     success_url = reverse_lazy('socios:lista_socios')
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['empresa'] = self.request.user.empresa
+        return kwargs
+
     def get_form(self, form_class=None):
         """
         Este é o método correto para manipular o formulário.
@@ -132,6 +137,11 @@ class SocioUpdateView(LoginRequiredMixin, UpdateView):
     form_class = SocioForm
     template_name = 'socios/socio_form.html'
     success_url = reverse_lazy('socios:lista_socios')
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['empresa'] = self.request.user.empresa
+        return kwargs
     
     def get_form(self, form_class=None):
         """
