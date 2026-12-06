@@ -294,6 +294,16 @@
 {% endblock %}
 
 {% block scripts %}
+<!-- Select2 para busca inteligente de fornecedor/produto -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.full.min.js"></script>
+<script>
+$(document).ready(function() {
+    $('.django-select2').select2({
+        theme: 'bootstrap4'
+    });
+});
+</script>
+{{ form.media.js }}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
 
@@ -383,10 +393,22 @@ document.addEventListener('DOMContentLoaded', function() {
             newRow.innerHTML = newRow.innerHTML.replace(/id_itens-\d+-/g, 'id_itens-' + currentTotal + '-');
             // Limpar erros
             newRow.querySelectorAll('.text-red').forEach(function(el) { el.remove(); });
+            // Limpar Select2 do clone (remove container e restaura o select original)
+            newRow.querySelectorAll('.select2-container').forEach(function(el) { el.remove(); });
+            newRow.querySelectorAll('select').forEach(function(sel) {
+                sel.classList.remove('select2-hidden-accessible');
+                sel.style.display = '';
+                sel.removeAttribute('data-select2-id');
+            });
             var cellTotal = newRow.querySelector('.item-total');
             if (cellTotal) cellTotal.textContent = '0,00';
             tabelaItens.querySelector('tbody').appendChild(newRow);
             totalFormsItens.value = currentTotal + 1;
+            // Inicializa Select2 no novo campo de produto
+            var novoSelect = newRow.querySelector('select');
+            if (novoSelect && typeof $ !== 'undefined' && $.fn.select2) {
+                $(novoSelect).select2({ theme: 'bootstrap4' });
+            }
             recalcularTotais();
         });
     }

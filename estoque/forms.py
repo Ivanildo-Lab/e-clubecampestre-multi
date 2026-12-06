@@ -1,4 +1,5 @@
 from django import forms
+from django_select2.forms import ModelSelect2Widget
 from .models import Produto, CategoriaProduto, MovimentacaoEstoque, NotaFiscalCompra, NotaFiscalItem
 from fornecedores.models import Fornecedor
 from financeiro.models import Caixa, PlanoDeContas
@@ -100,6 +101,19 @@ class MovimentacaoEstoqueForm(forms.ModelForm):
 
 class NotaFiscalCompraForm(forms.ModelForm):
     """Formulário do cabeçalho da nota fiscal de compra."""
+    fornecedor = forms.ModelChoiceField(
+        queryset=Fornecedor.objects.all(),
+        label="Fornecedor",
+        widget=ModelSelect2Widget(
+            model=Fornecedor,
+            search_fields=['nome__icontains', 'nome_fantasia__icontains', 'cpf_cnpj__icontains'],
+            attrs={
+                'data-placeholder': 'Digite para buscar o fornecedor...',
+                'data-width': '100%',
+            }
+        )
+    )
+
     class Meta:
         model = NotaFiscalCompra
         fields = [
@@ -126,14 +140,24 @@ class NotaFiscalCompraForm(forms.ModelForm):
             self.fields['fornecedor'].queryset = Fornecedor.objects.filter(empresa=empresa)
         self.fields['fornecedor'].empty_label = "Selecione o fornecedor..."
         for field_name, field in self.fields.items():
-            field.widget.attrs['class'] = 'form-control'
+            # Não sobrescreve o widget select2
+            if not isinstance(field.widget, ModelSelect2Widget):
+                field.widget.attrs['class'] = 'form-control'
 
 
 class NotaFiscalItemForm(forms.Form):
     """Formulário de um item (produto) da nota fiscal — não é ModelForm."""
     produto = forms.ModelChoiceField(
         queryset=Produto.objects.all(), label="Produto",
-        empty_label="Selecione..."
+        empty_label="Selecione...",
+        widget=ModelSelect2Widget(
+            model=Produto,
+            search_fields=['nome__icontains', 'codigo_barras__icontains'],
+            attrs={
+                'data-placeholder': 'Buscar produto...',
+                'data-width': '100%',
+            }
+        )
     )
     quantidade = forms.DecimalField(
         max_digits=10, decimal_places=2, label="Qtd.",
@@ -154,7 +178,9 @@ class NotaFiscalItemForm(forms.Form):
                 empresa=empresa, ativo=True, controla_estoque=True
             ).order_by('nome')
         for field_name, field in self.fields.items():
-            field.widget.attrs['class'] = 'form-control'
+            # Não sobrescreve o widget select2
+            if not isinstance(field.widget, ModelSelect2Widget):
+                field.widget.attrs['class'] = 'form-control'
 
 
 NotaFiscalItemFormSet = forms.formset_factory(
