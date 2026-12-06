@@ -105,7 +105,17 @@ class SocioCreateView(LoginRequiredMixin, CreateView):
 
     def form_valid(self, form):
         form.instance.empresa = self.request.user.empresa
-        return super().form_valid(form)
+        # Pega o formset do contexto (já com POST) e valida
+        dependente_formset = DependenteFormSet(
+            self.request.POST, self.request.FILES, instance=form.save(commit=False)
+        )
+        if dependente_formset.is_valid():
+            self.object = form.save()
+            dependente_formset.instance = self.object
+            dependente_formset.save()
+            return redirect(self.get_success_url())
+        # Se formset inválido, re-renderiza com os erros de dependentes
+        return self.render_to_response(self.get_context_data(form=form))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

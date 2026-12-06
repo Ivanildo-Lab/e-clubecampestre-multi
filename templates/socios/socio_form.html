@@ -88,6 +88,13 @@
                 </div>
                 <div class="box-body table-responsive no-padding">
                     {{ dependente_formset.management_form }}
+                    {% if dependente_formset.non_form_errors %}
+                        <div class="alert alert-danger" style="margin:10px;">
+                            {% for erro in dependente_formset.non_form_errors %}
+                                <p><i class="fa fa-exclamation-triangle"></i> {{ erro }}</p>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
                     <table class="table table-hover" id="tabela-dependentes">
                         <thead>
                             <tr>
@@ -102,10 +109,30 @@
                         <tbody>
                             {% for form_dep in dependente_formset %}
                                 <tr class="dependente-row">
-                                    <td>{{ form_dep.id }}{{ form_dep.nome }}</td>
-                                    <td>{{ form_dep.data_nascimento }}</td>
-                                    <td>{{ form_dep.parentesco }}</td>
-                                    <td>{{ form_dep.cpf }}</td>
+                                    <td>
+                                        {{ form_dep.id }}{{ form_dep.nome }}
+                                        {% if form_dep.nome.errors %}
+                                            <br><small class="text-red">{{ form_dep.nome.errors|join:", " }}</small>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {{ form_dep.data_nascimento }}
+                                        {% if form_dep.data_nascimento.errors %}
+                                            <br><small class="text-red">{{ form_dep.data_nascimento.errors|join:", " }}</small>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {{ form_dep.parentesco }}
+                                        {% if form_dep.parentesco.errors %}
+                                            <br><small class="text-red">{{ form_dep.parentesco.errors|join:", " }}</small>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {{ form_dep.cpf }}
+                                        {% if form_dep.cpf.errors %}
+                                            <br><small class="text-red">{{ form_dep.cpf.errors|join:", " }}</small>
+                                        {% endif %}
+                                    </td>
                                     <td>{{ form_dep.foto }}</td>
                                     <td>
                                         {% if form_dep.instance.pk %}
