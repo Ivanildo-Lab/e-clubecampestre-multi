@@ -179,6 +179,10 @@ class Conta(models.Model):
     data_pagamento = models.DateField(blank=True, null=True)
     status = models.CharField(max_length=10, choices=StatusChoice.choices, default=StatusChoice.PENDENTE)
     fornecedor = models.ForeignKey('fornecedores.Fornecedor', on_delete=models.SET_NULL, blank=True, null=True, help_text="Opcional. Use para contas a pagar.")
+    nota_fiscal = models.ForeignKey(
+        'estoque.NotaFiscalCompra', on_delete=models.SET_NULL, blank=True, null=True,
+        related_name='contas', verbose_name="Nota Fiscal de Compra"
+    )
 
     @property
     def valor_restante(self):

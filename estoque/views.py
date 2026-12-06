@@ -1,6 +1,6 @@
 from django.views.generic import ListView, CreateView, UpdateView, View
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib import messages
 from django.urls import reverse_lazy
 from django.db.models import Q, Sum, F
@@ -11,8 +11,15 @@ from django.template.loader import render_to_string
 from weasyprint import HTML
 from decimal import Decimal
 
-from .models import Produto, CategoriaProduto, MovimentacaoEstoque
-from .forms import ProdutoForm, CategoriaProdutoForm, MovimentacaoEstoqueForm
+from .models import (
+    Produto, CategoriaProduto, MovimentacaoEstoque,
+    NotaFiscalCompra, NotaFiscalItem,
+)
+from .forms import (
+    ProdutoForm, CategoriaProdutoForm, MovimentacaoEstoqueForm,
+    NotaFiscalCompraForm, NotaFiscalItemFormSet,
+    DuplicataFormSet, NotaFiscalFinanceiroForm,
+)
 from core.models import Empresa
 
 
@@ -510,3 +517,223 @@ class MovimentacaoEstoquePDFView(LoginRequiredMixin, View):
         response = HttpResponse(pdf, content_type='application/pdf')
         response['Content-Disposition'] = 'inline; filename="movimentacoes_estoque.pdf"'
         return response
+
+
+# ============================================================
+# NOTAS FISCAIS DE COMPRA
+# ============================================================
+
+class NotaFiscalCompraListView(LoginRequiredMixin, ListView):
+    model = NotaFiscalCompra
+    template_name = 'estoque/nota_fiscal_list.html'
+    context_object_name = 'notas'
+    paginate_by = 20
+
+    def get_queryset(self):
+        queryset = NotaFiscalCompra.objects.filter(
+            empresa=self.request.user.empresa
+        ).select_related('fornecedor', 'usuario')
+
+        search = self.request.GET.get('q')
+        fornecedor_id = self.request.GET.get('fornecedor')
+
+        if search:
+            queryset = queryset.filter(
+                Q(numero_nf__icontains=search) |
+                Q(fornecedor__nome__icontains=search) |
+                Q(fornecedor__nome_fantasia__icontains=search)
+            )
+        if fornecedor_id:
+            queryset = queryset.filter(fornecedor_id=fornecedor_id)
+
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        empresa = self.request.user.empresa
+        context['titulo_pagina'] = 'Notas Fiscais de Compra'
+        context['search_query'] = self.request.GET.get('q', '')
+        from fornecedores.models import Fornecedor
+        context['fornecedores'] = Fornecedor.objects.filter(empresa=empresa)
+        context['fornecedor_selecionado'] = self.request.GET.get('fornecedor', '')
+        return context
+
+
+class NotaFiscalCompraCreateView(LoginRequiredMixin, View):
+    """Cadastro de Nota Fiscal de Compra: cabeçalho + itens + financeiro."""
+    template_name = 'estoque/nota_fiscal_form.html'
+
+    def _get_forms(self, request):
+        empresa = request.user.empresa
+        header = NotaFiscalCompraForm(request.POST or None, empresa=empresa, prefix='nf')
+        itens = NotaFiscalItemFormSet(request.POST or None, prefix='itens')
+        # Ajusta o queryset dos produtos em cada form do formset
+        for f in itens.forms:
+            f.fields['produto'].queryset = Produto.objects.filter(
+                empresa=empresa, ativo=True, controla_estoque=True
+            ).order_by('nome')
+        financeiro = NotaFiscalFinanceiroForm(request.POST or None, empresa=empresa, prefix='fin')
+        duplicatas = DuplicataFormSet(request.POST or None, prefix='dup')
+        return header, itens, financeiro, duplicatas
+
+    def get(self, request):
+        header, itens, financeiro, duplicatas = self._get_forms(request)
+        context = {
+            'titulo_pagina': 'Lançar Nota Fiscal de Compra',
+            'form': header,
+            'itens_formset': itens,
+            'financeiro_form': financeiro,
+            'duplicatas_formset': duplicatas,
+        }
+        return render(request, self.template_name, context)
+
+    def post(self, request):
+        header, itens, financeiro, duplicatas = self._get_forms(request)
+        empresa = request.user.empresa
+
+        # Valida todos os formulários
+        header_valid = header.is_valid()
+        itens_valid = itens.is_valid()
+        fin_valid = financeiro.is_valid()
+
+        forma = financeiro.cleaned_data.get('forma_pagamento') if fin_valid else None
+        dup_valid = True
+        if forma == 'DUPLICATAS':
+            dup_valid = duplicatas.is_valid()
+
+        # Valida que há pelo menos 1 item válido
+        itens_validos = []
+        if itens_valid:
+            for f in itens.forms:
+                if f.cleaned_data and not f.cleaned_data.get('DELETE'):
+                    produto = f.cleaned_data.get('produto')
+                    if produto and f.cleaned_data.get('quantidade'):
+                        itens_validos.append(f.cleaned_data)
+
+        if not itens_validos:
+            itens_valid = False
+
+        # Valida soma das duplicatas vs valor da nota
+        dup_soma = Decimal('0.00')
+        duplicatas_validas = []
+        if forma == 'DUPLICATAS' and dup_valid:
+            for f in duplicatas.forms:
+                if f.cleaned_data and not f.cleaned_data.get('DELETE'):
+                    if f.cleaned_data.get('vencimento') and f.cleaned_data.get('valor'):
+                        duplicatas_validas.append(f.cleaned_data)
+                        dup_soma += f.cleaned_data['valor']
+            if not duplicatas_validas:
+                dup_valid = False
+
+        if header_valid and itens_valid and fin_valid and dup_valid:
+            try:
+                with transaction.atomic():
+                    # 1. Salva cabeçalho da NF
+                    nf = header.save(commit=False)
+                    nf.empresa = empresa
+                    nf.usuario = request.user
+
+                    # Calcula valor total dos itens
+                    total_itens = sum(
+                        (i['quantidade'] * i['valor_unitario']).quantize(Decimal('0.01'))
+                        for i in itens_validos
+                    )
+                    frete = header.cleaned_data.get('valor_frete') or Decimal('0.00')
+                    desconto = header.cleaned_data.get('valor_desconto') or Decimal('0.00')
+                    nf.valor_total = total_itens + frete - desconto
+                    nf.save()
+
+                    # 2. Salva itens + gera movimentação de estoque
+                    for item_data in itens_validos:
+                        NotaFiscalItem.objects.create(
+                            nota=nf,
+                            produto=item_data['produto'],
+                            quantidade=item_data['quantidade'],
+                            valor_unitario=item_data['valor_unitario'],
+                        )
+                        # Movimentação de estoque (ENTRADA)
+                        MovimentacaoEstoque.objects.create(
+                            empresa=empresa,
+                            produto=item_data['produto'],
+                            tipo='ENTRADA',
+                            quantidade=item_data['quantidade'],
+                            fornecedor=nf.fornecedor,
+                            valor_compra=item_data['quantidade'] * item_data['valor_unitario'],
+                            motivo=f'NF {nf.numero_nf} - Entrada',
+                            usuario=request.user,
+                            nota_fiscal=nf,
+                        )
+                        # Atualiza estoque e custo
+                        produto = item_data['produto']
+                        qtd = item_data['quantidade']
+                        custo_unit = item_data['valor_unitario']
+                        estoque_anterior = produto.estoque_atual
+                        estoque_novo = estoque_anterior + qtd
+                        if estoque_anterior > 0:
+                            custo_total_anterior = estoque_anterior * produto.preco_custo
+                            custo_total_entrada = qtd * custo_unit
+                            produto.preco_custo = (custo_total_anterior + custo_total_entrada) / estoque_novo
+                        else:
+                            produto.preco_custo = custo_unit
+                        produto.estoque_atual = estoque_novo
+                        produto.save()
+
+                    # 3. Financeiro
+                    if forma == 'DUPLICATAS':
+                        from financeiro.models import Conta
+                        plano = financeiro.cleaned_data['plano_de_contas']
+                        for idx, dup in enumerate(duplicatas_validas, 1):
+                            Conta.objects.create(
+                                empresa=empresa,
+                                plano_de_contas=plano,
+                                fornecedor=nf.fornecedor,
+                                descricao=f'NF {nf.numero_nf} - {nf.fornecedor.nome} (Parcela {idx}/{len(duplicatas_validas)})',
+                                valor=dup['valor'],
+                                data_vencimento=dup['vencimento'],
+                                status='PENDENTE',
+                                documento=f'NF {nf.numero_nf} P{idx}',
+                                nota_fiscal=nf,
+                            )
+                        messages.success(
+                            request,
+                            f'NF {nf.numero_nf} cadastrada com {len(itens_validos)} item(ns) e '
+                            f'{len(duplicatas_validas)} parcela(s) geradas no Contas a Pagar.'
+                        )
+                    else:  # VISTA
+                        from financeiro.models import LancamentoCaixa
+                        caixa = financeiro.cleaned_data['caixa']
+                        data_lanc = financeiro.cleaned_data['data_lancamento']
+                        plano = financeiro.cleaned_data['plano_de_contas']
+                        LancamentoCaixa.objects.create(
+                            empresa=empresa,
+                            caixa=caixa,
+                            data_lancamento=data_lanc,
+                            descricao=f'NF {nf.numero_nf} - Compra: {nf.fornecedor.nome}',
+                            valor=-nf.valor_total,  # negativo = débito/saída
+                            plano_de_contas=plano,
+                        )
+                        messages.success(
+                            request,
+                            f'NF {nf.numero_nf} cadastrada com {len(itens_validos)} item(ns) e '
+                            f'saída de R$ {nf.valor_total} lançada no caixa "{caixa.nome}".'
+                        )
+
+                return redirect('estoque:lista_notas_fiscais')
+
+            except Exception as e:
+                messages.error(request, f'Erro ao salvar a nota fiscal: {e}')
+
+        # Se algum form inválido, re-renderiza com erros
+        if not itens_valid:
+            messages.error(request, 'Verifique os itens da nota: adicione pelo menos 1 produto válido.')
+        if not dup_valid:
+            messages.error(request, 'Verifique as duplicatas: adicione pelo menos 1 parcela com vencimento e valor.')
+
+        context = {
+            'titulo_pagina': 'Lançar Nota Fiscal de Compra',
+            'form': header,
+            'itens_formset': itens,
+            'financeiro_form': financeiro,
+            'duplicatas_formset': duplicatas,
+        }
+        return render(request, self.template_name, context)

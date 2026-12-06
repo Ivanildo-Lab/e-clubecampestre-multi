@@ -1,0 +1,511 @@
+{% extends 'base.html' %}
+
+{% block titulo_pagina %}{{ titulo_pagina }}{% endblock %}
+{% block titulo_cabecalho %}{{ titulo_pagina }}{% endblock %}
+{% block subtitulo_cabecalho %}Entrada de produtos por nota fiscal do fornecedor{% endblock %}
+
+{% block content %}
+<form method="post" id="form-nota-fiscal">
+    {% csrf_token %}
+
+    <!-- CAMPOS NÃO VISÍVEIS DO FORMSET (management forms) -->
+    {{ itens_formset.management_form }}
+    {{ duplicatas_formset.management_form }}
+
+    <div class="row">
+        <!-- COLUNA PRINCIPAL -->
+        <div class="col-md-8">
+            <!-- CABEÇALHO DA NF -->
+            <div class="box box-primary">
+                <div class="box-header with-border">
+                    <h3 class="box-title"><i class="fa fa-file-text-o"></i> Dados da Nota Fiscal</h3>
+                </div>
+                <div class="box-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                {{ form.fornecedor.label_tag }}
+                                {{ form.fornecedor }}
+                                {% if form.fornecedor.errors %}<span class="text-red">{{ form.fornecedor.errors|join:", " }}</span>{% endif %}
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                {{ form.numero_nf.label_tag }}
+                                {{ form.numero_nf }}
+                                {% if form.numero_nf.errors %}<span class="text-red">{{ form.numero_nf.errors|join:", " }}</span>{% endif %}
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                {{ form.serie.label_tag }}
+                                {{ form.serie }}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="form-group">
+                                {{ form.data_emissao.label_tag }}
+                                {{ form.data_emissao }}
+                                {% if form.data_emissao.errors %}<span class="text-red">{{ form.data_emissao.errors|join:", " }}</span>{% endif %}
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-group">
+                                {{ form.data_entrada.label_tag }}
+                                {{ form.data_entrada }}
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-group">
+                                {{ form.natureza_operacao.label_tag }}
+                                {{ form.natureza_operacao }}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                {{ form.chave_acesso.label_tag }}
+                                {{ form.chave_acesso }}
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                {{ form.valor_frete.label_tag }}
+                                <div class="input-group">
+                                    <span class="input-group-addon">R$</span>
+                                    {{ form.valor_frete }}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                {{ form.valor_desconto.label_tag }}
+                                <div class="input-group">
+                                    <span class="input-group-addon">R$</span>
+                                    {{ form.valor_desconto }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ITENS DA NOTA -->
+            <div class="box box-success">
+                <div class="box-header with-border">
+                    <h3 class="box-title"><i class="fa fa-cubes"></i> Produtos da Nota</h3>
+                    <div class="box-tools pull-right">
+                        <button type="button" id="btn-add-item" class="btn btn-sm btn-success">
+                            <i class="fa fa-plus"></i> Adicionar Item
+                        </button>
+                    </div>
+                </div>
+                <div class="box-body table-responsive no-padding">
+                    <table class="table table-hover" id="tabela-itens">
+                        <thead>
+                            <tr>
+                                <th style="min-width:250px;">Produto</th>
+                                <th style="width:110px;">Quantidade</th>
+                                <th style="width:140px;">V. Unitário (R$)</th>
+                                <th style="width:130px;" class="text-right">V. Total (R$)</th>
+                                <th style="width:50px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for form_item in itens_formset %}
+                            <tr class="item-row">
+                                <td>
+                                    {{ form_item.id }}
+                                    {{ form_item.produto }}
+                                    {% if form_item.produto.errors %}<br><small class="text-red">{{ form_item.produto.errors|join:", " }}</small>{% endif %}
+                                </td>
+                                <td>
+                                    {{ form_item.quantidade }}
+                                    {% if form_item.quantidade.errors %}<br><small class="text-red">{{ form_item.quantidade.errors|join:", " }}</small>{% endif %}
+                                </td>
+                                <td>
+                                    {{ form_item.valor_unitario }}
+                                    {% if form_item.valor_unitario.errors %}<br><small class="text-red">{{ form_item.valor_unitario.errors|join:", " }}</small>{% endif %}
+                                </td>
+                                <td class="text-right">
+                                    <span class="item-total">0,00</span>
+                                    {% if form_item.DELETE %}{{ form_item.DELETE }}{% endif %}
+                                </td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-xs btn-danger btn-remove-item" title="Remover">
+                                        <i class="fa fa-times"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr style="background:#f9f9f9; font-weight:bold;">
+                                <td colspan="3" class="text-right">TOTAL DOS ITENS:</td>
+                                <td class="text-right"><span id="total-itens">R$ 0,00</span></td>
+                                <td></td>
+                            </tr>
+                            <tr style="background:#f9f9f9; font-weight:bold; font-size:16px;">
+                                <td colspan="3" class="text-right">TOTAL DA NOTA:</td>
+                                <td class="text-right text-green"><span id="total-nota">R$ 0,00</span></td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <div class="box-footer">
+                    <small class="text-muted">
+                        <i class="fa fa-info-circle"></i>
+                        O estoque será atualizado automaticamente para cada item.
+                        O custo médio do produto será recalculado.
+                    </small>
+                </div>
+            </div>
+        </div>
+
+        <!-- COLUNA LATERAL - FINANCEIRO -->
+        <div class="col-md-4">
+            <!-- FORMA DE PAGAMENTO -->
+            <div class="box box-warning">
+                <div class="box-header with-border">
+                    <h3 class="box-title"><i class="fa fa-money"></i> Pagamento</h3>
+                </div>
+                <div class="box-body">
+                    <div class="form-group">
+                        {{ financeiro_form.forma_pagamento.label_tag }}
+                        <div class="radio-list">
+                            {% for radio in financeiro_form.forma_pagamento %}
+                            <div class="radio">
+                                <label>{{ radio.tag }} {{ radio.choice_label }}</label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        {{ financeiro_form.plano_de_contas.label_tag }}
+                        {{ financeiro_form.plano_de_contas }}
+                        {% if financeiro_form.plano_de_contas.errors %}
+                            <span class="text-red">{{ financeiro_form.plano_de_contas.errors|join:", " }}</span>
+                        {% endif %}
+                    </div>
+
+                    <!-- CAMPOS PARA À VISTA -->
+                    <div id="campos-vista" style="display:none;">
+                        <div class="form-group">
+                            {{ financeiro_form.caixa.label_tag }}
+                            {{ financeiro_form.caixa }}
+                            {% if financeiro_form.caixa.errors %}
+                                <span class="text-red">{{ financeiro_form.caixa.errors|join:", " }}</span>
+                            {% endif %}
+                        </div>
+                        <div class="form-group">
+                            {{ financeiro_form.data_lancamento.label_tag }}
+                            {{ financeiro_form.data_lancamento }}
+                            {% if financeiro_form.data_lancamento.errors %}
+                                <span class="text-red">{{ financeiro_form.data_lancamento.errors|join:", " }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- DUPLICATAS -->
+            <div class="box box-info" id="secao-duplicatas">
+                <div class="box-header with-border">
+                    <h3 class="box-title"><i class="fa fa-calendar"></i> Duplicatas</h3>
+                    <div class="box-tools pull-right">
+                        <button type="button" id="btn-add-duplicata" class="btn btn-sm btn-info">
+                            <i class="fa fa-plus"></i> Parcela
+                        </button>
+                    </div>
+                </div>
+                <div class="box-body table-responsive no-padding">
+                    <table class="table table-hover" id="tabela-duplicatas">
+                        <thead>
+                            <tr>
+                                <th>Vencimento</th>
+                                <th>Valor (R$)</th>
+                                <th style="width:50px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for form_dup in duplicatas_formset %}
+                            <tr class="dup-row">
+                                <td>
+                                    {{ form_dup.id }}
+                                    {{ form_dup.vencimento }}
+                                </td>
+                                <td>
+                                    {{ form_dup.valor }}
+                                </td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-xs btn-danger btn-remove-dup" title="Remover">
+                                        <i class="fa fa-times"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr style="background:#f9f9f9; font-weight:bold;">
+                                <td class="text-right">SOMA DAS DUPLICATAS:</td>
+                                <td><span id="soma-duplicatas">R$ 0,00</span></td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <div class="box-footer">
+                    <small id="alerta-duplicatas" class="text-muted">
+                        <i class="fa fa-info-circle"></i> A soma das duplicatas deve ser igual ao total da nota.
+                    </small>
+                </div>
+            </div>
+
+            <!-- OBSERVAÇÃO -->
+            <div class="box box-default">
+                <div class="box-header with-border">
+                    <h3 class="box-title"><i class="fa fa-sticky-note"></i> Observação</h3>
+                </div>
+                <div class="box-body">
+                    <div class="form-group">
+                        {{ form.observacao }}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- BOTÕES -->
+    <div class="row">
+        <div class="col-md-12">
+            <div class="box-footer" style="background:#fff; border-top:1px solid #f4f4f4;">
+                <button type="submit" class="btn btn-primary btn-lg" id="btn-salvar">
+                    <i class="fa fa-save"></i> Salvar Nota Fiscal
+                </button>
+                <a href="{% url 'estoque:lista_notas_fiscais' %}" class="btn btn-default btn-lg">Cancelar</a>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+
+    // ============================================================
+    // ITENS DA NOTA - adicionar/remover/calculcar
+    // ============================================================
+    var tabelaItens = document.getElementById('tabela-itens');
+    var totalFormsItens = document.getElementById('id_itens-TOTAL_FORMS');
+    var btnAddItem = document.getElementById('btn-add-item');
+
+    function recalcularTotais() {
+        var totalItens = 0;
+        tabelaItens.querySelectorAll('tbody tr.item-row').forEach(function(row) {
+            var qtd = parseFloat(row.querySelector('input[name$="-quantidade"]')?.value) || 0;
+            var vunit = parseFloat(row.querySelector('input[name$="-valor_unitario"]')?.value) || 0;
+            var subtotal = qtd * vunit;
+            var cellTotal = row.querySelector('.item-total');
+            if (cellTotal) cellTotal.textContent = subtotal.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            totalItens += subtotal;
+        });
+        document.getElementById('total-itens').textContent = 'R$ ' + totalItens.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+        // Total da nota = itens + frete - desconto
+        var frete = parseFloat(document.getElementById('id_nf-valor_frete')?.value) || 0;
+        var desconto = parseFloat(document.getElementById('id_nf-valor_desconto')?.value) || 0;
+        var totalNota = totalItens + frete - desconto;
+        document.getElementById('total-nota').textContent = 'R$ ' + totalNota.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+        recalcularDuplicatas(totalNota);
+    }
+
+    function recalcularDuplicatas(totalNota) {
+        var soma = 0;
+        var tabelaDup = document.getElementById('tabela-duplicatas');
+        if (tabelaDup) {
+            tabelaDup.querySelectorAll('tbody tr.dup-row').forEach(function(row) {
+                var valor = parseFloat(row.querySelector('input[name$="-valor"]')?.value) || 0;
+                soma += valor;
+            });
+        }
+        document.getElementById('soma-duplicatas').textContent = 'R$ ' + soma.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+        // Alerta se soma != total
+        var alerta = document.getElementById('alerta-duplicatas');
+        if (soma > 0 && totalNota > 0 && Math.abs(soma - totalNota) > 0.01) {
+            alerta.innerHTML = '<i class="fa fa-exclamation-triangle text-red"></i> <strong class="text-red">Atenção:</strong> soma (R$ ' + soma.toFixed(2) + ') difere do total da nota (R$ ' + totalNota.toFixed(2) + ').';
+        } else if (soma > 0 && totalNota > 0) {
+            alerta.innerHTML = '<i class="fa fa-check text-green"></i> <strong class="text-green">OK:</strong> soma das duplicatas confere com o total da nota.';
+        } else {
+            alerta.innerHTML = '<i class="fa fa-info-circle"></i> A soma das duplicatas deve ser igual ao total da nota.';
+        }
+    }
+
+    // Delegação de eventos para recalcular ao digitar
+    tabelaItens.addEventListener('input', recalcularTotais);
+    tabelaItens.addEventListener('change', recalcularTotais);
+    var freteInput = document.getElementById('id_nf-valor_frete');
+    var descontoInput = document.getElementById('id_nf-valor_desconto');
+    if (freteInput) { freteInput.addEventListener('input', recalcularTotais); }
+    if (descontoInput) { descontoInput.addEventListener('input', recalcularTotais); }
+
+    var tabelaDup = document.getElementById('tabela-duplicatas');
+    if (tabelaDup) {
+        tabelaDup.addEventListener('input', function() { recalcularTotais(); });
+        tabelaDup.addEventListener('change', function() { recalcularTotais(); });
+    }
+
+    // Adicionar item
+    if (btnAddItem) {
+        btnAddItem.addEventListener('click', function() {
+            var currentTotal = parseInt(totalFormsItens.value, 10);
+            var lastRow = tabelaItens.querySelector('tbody tr.item-row:last-child');
+            if (!lastRow) return;
+            var newRow = lastRow.cloneNode(true);
+            // Limpar valores
+            newRow.querySelectorAll('input, select').forEach(function(el) {
+                if (el.type === 'hidden' && el.name.includes('-id')) {
+                    el.value = '';
+                } else if (el.tagName === 'SELECT') {
+                    el.selectedIndex = 0;
+                } else {
+                    el.value = '';
+                }
+            });
+            // Atualizar índices
+            newRow.innerHTML = newRow.innerHTML.replace(/itens-\d+-/g, 'itens-' + currentTotal + '-');
+            newRow.innerHTML = newRow.innerHTML.replace(/id_itens-\d+-/g, 'id_itens-' + currentTotal + '-');
+            // Limpar erros
+            newRow.querySelectorAll('.text-red').forEach(function(el) { el.remove(); });
+            var cellTotal = newRow.querySelector('.item-total');
+            if (cellTotal) cellTotal.textContent = '0,00';
+            tabelaItens.querySelector('tbody').appendChild(newRow);
+            totalFormsItens.value = currentTotal + 1;
+            recalcularTotais();
+        });
+    }
+
+    // Remover item
+    tabelaItens.addEventListener('click', function(e) {
+        var btn = e.target.closest('.btn-remove-item');
+        if (!btn) return;
+        var row = btn.closest('tr.item-row');
+        // Se é a última linha, apenas limpa
+        var rows = tabelaItens.querySelectorAll('tbody tr.item-row');
+        if (rows.length <= 1) {
+            row.querySelectorAll('input:not([type=hidden]), select').forEach(function(el) {
+                if (el.tagName === 'SELECT') el.selectedIndex = 0; else el.value = '';
+            });
+        } else {
+            // Marca DELETE se for formset, senão remove
+            var deleteCheck = row.querySelector('input[name$="-DELETE"]');
+            if (deleteCheck) {
+                deleteCheck.checked = true;
+                row.style.display = 'none';
+            } else {
+                row.remove();
+                // Reindexar
+                var idx = 0;
+                tabelaItens.querySelectorAll('tbody tr.item-row').forEach(function(r) {
+                    if (r.style.display !== 'none') {
+                        r.innerHTML = r.innerHTML.replace(/itens-\d+-/g, 'itens-' + idx + '-');
+                        r.innerHTML = r.innerHTML.replace(/id_itens-\d+-/g, 'id_itens-' + idx + '-');
+                        idx++;
+                    }
+                });
+                totalFormsItens.value = idx;
+            }
+        }
+        recalcularTotais();
+    });
+
+    // ============================================================
+    // DUPLICATAS - adicionar/remover
+    // ============================================================
+    var totalFormsDup = document.getElementById('id_dup-TOTAL_FORMS');
+    var btnAddDup = document.getElementById('btn-add-duplicata');
+
+    if (btnAddDup && tabelaDup) {
+        btnAddDup.addEventListener('click', function() {
+            var currentTotal = parseInt(totalFormsDup.value, 10);
+            var lastRow = tabelaDup.querySelector('tbody tr.dup-row:last-child');
+            if (!lastRow) return;
+            var newRow = lastRow.cloneNode(true);
+            newRow.querySelectorAll('input').forEach(function(el) {
+                if (el.type === 'hidden' && el.name.includes('-id')) {
+                    el.value = '';
+                } else {
+                    el.value = '';
+                }
+            });
+            newRow.innerHTML = newRow.innerHTML.replace(/dup-\d+-/g, 'dup-' + currentTotal + '-');
+            newRow.innerHTML = newRow.innerHTML.replace(/id_dup-\d+-/g, 'id_dup-' + currentTotal + '-');
+            tabelaDup.querySelector('tbody').appendChild(newRow);
+            totalFormsDup.value = currentTotal + 1;
+            recalcularTotais();
+        });
+    }
+
+    if (tabelaDup) {
+        tabelaDup.addEventListener('click', function(e) {
+            var btn = e.target.closest('.btn-remove-dup');
+            if (!btn) return;
+            var row = btn.closest('tr.dup-row');
+            var rows = tabelaDup.querySelectorAll('tbody tr.dup-row');
+            if (rows.length <= 1) {
+                row.querySelectorAll('input:not([type=hidden])').forEach(function(el) { el.value = ''; });
+            } else {
+                var deleteCheck = row.querySelector('input[name$="-DELETE"]');
+                if (deleteCheck) {
+                    deleteCheck.checked = true;
+                    row.style.display = 'none';
+                } else {
+                    row.remove();
+                    var idx = 0;
+                    tabelaDup.querySelectorAll('tbody tr.dup-row').forEach(function(r) {
+                        if (r.style.display !== 'none') {
+                            r.innerHTML = r.innerHTML.replace(/dup-\d+-/g, 'dup-' + idx + '-');
+                            r.innerHTML = r.innerHTML.replace(/id_dup-\d+-/g, 'id_dup-' + idx + '-');
+                            idx++;
+                        }
+                    });
+                    totalFormsDup.value = idx;
+                }
+            }
+            recalcularTotais();
+        });
+    }
+
+    // ============================================================
+    // FORMA DE PAGAMENTO - alternar duplicatas x à vista
+    // ============================================================
+    var radioPagamento = document.querySelectorAll('input[name="fin-forma_pagamento"]');
+    var secaoDuplicatas = document.getElementById('secao-duplicatas');
+    var camposVista = document.getElementById('campos-vista');
+
+    function alternarPagamento() {
+        var valor = document.querySelector('input[name="fin-forma_pagamento"]:checked')?.value;
+        if (valor === 'VISTA') {
+            secaoDuplicatas.style.display = 'none';
+            camposVista.style.display = 'block';
+        } else {
+            secaoDuplicatas.style.display = 'block';
+            camposVista.style.display = 'none';
+        }
+    }
+    radioPagamento.forEach(function(r) { r.addEventListener('change', alternarPagamento); });
+    alternarPagamento();
+
+    // ============================================================
+    // PREENCHIMENTO INICIAL
+    // ============================================================
+    recalcularTotais();
+});
+</script>
+{% endblock %}

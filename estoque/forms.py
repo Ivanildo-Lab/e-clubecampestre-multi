@@ -1,6 +1,7 @@
 from django import forms
-from .models import Produto, CategoriaProduto, MovimentacaoEstoque
+from .models import Produto, CategoriaProduto, MovimentacaoEstoque, NotaFiscalCompra, NotaFiscalItem
 from fornecedores.models import Fornecedor
+from financeiro.models import Caixa, PlanoDeContas
 
 
 class CategoriaProdutoForm(forms.ModelForm):
@@ -91,3 +92,143 @@ class MovimentacaoEstoqueForm(forms.ModelForm):
             if tipo == 'ENTRADA' and (not valor_compra or valor_compra <= 0):
                 raise forms.ValidationError('Para entradas, o valor total da compra e obrigatorio.')
         return cleaned_data
+
+
+# ============================================================
+# FORMULÁRIOS DE NOTA FISCAL DE COMPRA
+# ============================================================
+
+class NotaFiscalCompraForm(forms.ModelForm):
+    """Formulário do cabeçalho da nota fiscal de compra."""
+    class Meta:
+        model = NotaFiscalCompra
+        fields = [
+            'fornecedor', 'numero_nf', 'serie', 'chave_acesso',
+            'data_emissao', 'data_entrada', 'natureza_operacao',
+            'valor_frete', 'valor_desconto', 'observacao',
+        ]
+        widgets = {
+            'data_emissao': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
+            'data_entrada': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
+            'numero_nf': forms.TextInput(attrs={'placeholder': 'Ex: 000.295.421'}),
+            'serie': forms.TextInput(attrs={'placeholder': 'Ex: 001'}),
+            'chave_acesso': forms.TextInput(attrs={'placeholder': 'Chave de acesso (44 dígitos) - opcional'}),
+            'natureza_operacao': forms.TextInput(attrs={'placeholder': 'Ex: VENDA C/ SUBST. TRIBUTARIA'}),
+            'valor_frete': forms.NumberInput(attrs={'step': '0.01', 'min': '0', 'placeholder': '0.00'}),
+            'valor_desconto': forms.NumberInput(attrs={'step': '0.01', 'min': '0', 'placeholder': '0.00'}),
+            'observacao': forms.Textarea(attrs={'rows': 2, 'placeholder': 'Observação opcional...'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        empresa = kwargs.pop('empresa', None)
+        super().__init__(*args, **kwargs)
+        if empresa:
+            self.fields['fornecedor'].queryset = Fornecedor.objects.filter(empresa=empresa)
+        self.fields['fornecedor'].empty_label = "Selecione o fornecedor..."
+        for field_name, field in self.fields.items():
+            field.widget.attrs['class'] = 'form-control'
+
+
+class NotaFiscalItemForm(forms.Form):
+    """Formulário de um item (produto) da nota fiscal — não é ModelForm."""
+    produto = forms.ModelChoiceField(
+        queryset=Produto.objects.all(), label="Produto",
+        empty_label="Selecione..."
+    )
+    quantidade = forms.DecimalField(
+        max_digits=10, decimal_places=2, label="Qtd.",
+        min_value=0.01,
+        widget=forms.NumberInput(attrs={'step': '0.01', 'min': '0.01', 'placeholder': '0'})
+    )
+    valor_unitario = forms.DecimalField(
+        max_digits=12, decimal_places=4, label="V. Unitário (R$)",
+        min_value=0,
+        widget=forms.NumberInput(attrs={'step': '0.0001', 'min': '0', 'placeholder': '0.0000'})
+    )
+
+    def __init__(self, *args, **kwargs):
+        empresa = kwargs.pop('empresa', None)
+        super().__init__(*args, **kwargs)
+        if empresa:
+            self.fields['produto'].queryset = Produto.objects.filter(
+                empresa=empresa, ativo=True, controla_estoque=True
+            ).order_by('nome')
+        for field_name, field in self.fields.items():
+            field.widget.attrs['class'] = 'form-control'
+
+
+NotaFiscalItemFormSet = forms.formset_factory(
+    NotaFiscalItemForm, extra=3, can_delete=True
+)
+
+
+class DuplicataForm(forms.Form):
+    """Uma duplicata (parcela) da nota fiscal."""
+    vencimento = forms.DateField(
+        label="Vencimento",
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'})
+    )
+    valor = forms.DecimalField(
+        max_digits=10, decimal_places=2, label="Valor (R$)",
+        min_value=0.01,
+        widget=forms.NumberInput(attrs={'step': '0.01', 'min': '0.01', 'placeholder': '0.00'})
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field_name, field in self.fields.items():
+            field.widget.attrs['class'] = 'form-control'
+
+
+DuplicataFormSet = forms.formset_factory(DuplicataForm, extra=3, can_delete=True)
+
+
+class NotaFiscalFinanceiroForm(forms.Form):
+    """Formulário da seção financeira: escolhe entre duplicatas ou pagamento à vista."""
+    FORMA_CHOICES = [
+        ('DUPLICATAS', 'Parcelar nas Duplicatas'),
+        ('VISTA', 'Pagamento à Vista (Caixa)'),
+    ]
+    forma_pagamento = forms.ChoiceField(
+        choices=FORMA_CHOICES, label="Forma de Pagamento",
+        widget=forms.RadioSelect, initial='DUPLICATAS'
+    )
+    plano_de_contas = forms.ModelChoiceField(
+        queryset=PlanoDeContas.objects.all(), label="Plano de Contas (Despesa)",
+        empty_label="Selecione..."
+    )
+    caixa = forms.ModelChoiceField(
+        queryset=Caixa.objects.all(), label="Caixa / Conta",
+        required=False, empty_label="Selecione o caixa..."
+    )
+    data_lancamento = forms.DateField(
+        label="Data do Lançamento", required=False,
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'})
+    )
+
+    def __init__(self, *args, **kwargs):
+        empresa = kwargs.pop('empresa', None)
+        super().__init__(*args, **kwargs)
+        if empresa:
+            self.fields['plano_de_contas'].queryset = PlanoDeContas.objects.filter(
+                empresa=empresa, tipo='DESPESA', aceita_lancamentos=True
+            ).order_by('codigo')
+            self.fields['caixa'].queryset = Caixa.objects.filter(empresa=empresa)
+        for field_name, field in self.fields.items():
+            if not isinstance(field.widget, forms.RadioSelect):
+                field.widget.attrs['class'] = 'form-control'
+
+    def clean(self):
+        cleaned = super().clean()
+        forma = cleaned.get('forma_pagamento')
+        if forma == 'DUPLICATAS':
+            if not cleaned.get('plano_de_contas'):
+                self.add_error('plano_de_contas', 'Selecione o plano de contas.')
+        elif forma == 'VISTA':
+            if not cleaned.get('caixa'):
+                self.add_error('caixa', 'Selecione o caixa para lançar a saída.')
+            if not cleaned.get('data_lancamento'):
+                self.add_error('data_lancamento', 'Informe a data do lançamento.')
+            if not cleaned.get('plano_de_contas'):
+                self.add_error('plano_de_contas', 'Selecione o plano de contas.')
+        return cleaned
