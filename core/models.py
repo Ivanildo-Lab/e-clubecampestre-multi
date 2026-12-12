@@ -122,7 +122,7 @@ class Socio(models.Model):
     convenio = models.ForeignKey(Convenio, on_delete=models.SET_NULL, blank=True, null=True, related_name='socios')
     nome = models.CharField(max_length=255, verbose_name="Nome Completo")
     apelido = models.CharField(max_length=100, blank=True)
-    data_nascimento = models.DateField()
+    data_nascimento = models.DateField(blank=True, null=True, verbose_name="Data de Nascimento")
     cpf = models.CharField(max_length=14, unique=True, verbose_name="CPF")
     rg = models.CharField(max_length=20, blank=True, verbose_name="RG")
     nacionalidade = models.CharField(max_length=100, blank=True, default="Brasileira")

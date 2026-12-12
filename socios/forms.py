@@ -46,7 +46,10 @@ class SocioForm(forms.ModelForm):
         # Torna convênio opcional no formulário também
         self.fields['convenio'].required = False
         self.fields['convenio'].empty_label = "Selecione um convênio (opcional)"
-        
+
+        # Data de nascimento do sócio opcional
+        self.fields['data_nascimento'].required = False
+
         # Auto numeração: num_registro = MÁXIMO da EMPRESA + 1 (respeita legado)
         if not self.instance.pk and not self.initial.get('num_registro') and not self.data.get('num_registro'):
             try:
