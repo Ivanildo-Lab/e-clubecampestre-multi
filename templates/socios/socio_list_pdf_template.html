@@ -5,7 +5,19 @@
     <meta charset="UTF-8">
     <title>Relatório de Sócios</title>
     <style>
-        @page { size: A4 portrait; margin: 0.9cm 0.9cm 1.4cm 0.9cm; }
+        @page {
+            size: A4 portrait;
+            margin: 0.9cm 0.9cm 2.0cm 0.9cm;
+            @bottom-center {
+                content: "Gerado em " string(data_emissao) " | " string(empresa_nome) " — Sistema e-Clube Campestre | Relatório de Sócios | " string(total_geral) " registro(s)";
+                font-size: 7pt;
+                color: #94a3b8;
+                border-top: 1px solid #e2e8f0;
+                padding-top: 5px;
+                width: 100%;
+                text-align: right;
+            }
+        }
         body { font-family: 'Helvetica', 'Arial', sans-serif; font-size: 8pt; color: #2c3e50; margin:0; }
         .header {
             background: linear-gradient(135deg, #004080 0%, #0066cc 55%, #0099e6 100%);
@@ -39,7 +51,7 @@
         .text-right { text-align:right; } .text-center { text-align:center; }
         .badge { padding:2px 7px; border-radius:10px; font-size:6.5pt; font-weight:700; color:white; }
         .bg-green { background:#059669; } .bg-red { background:#dc2626; } .bg-yellow { background:#f59e0b; } .bg-gray { background:#64748b; } .bg-blue { background:#2563eb; }
-        .footer { position: fixed; bottom:0; left:0; right:0; text-align:right; font-size:7pt; color:#94a3b8; border-top:1px solid #e2e8f0; padding-top:5px; background:white; }
+        /* .footer removido - agora usa @page @bottom-center */
     </style>
 </head>
 <body>
@@ -49,14 +61,14 @@
         <table class="header-table">
             <tr>
                 <td style="width:70%;">
-                    <div class="company-name">{{ empresa.nome }}</div>
+                    <div class="company-name" string-set="empresa_nome content()">{{ empresa.nome }}</div>
                     <div class="company-sub">{% if empresa.cidade %}{{ empresa.cidade }}{% if empresa.estado %} - {{ empresa.estado }}{% endif %} | {% endif %}Sistema e-Clube Campestre</div>
                     <div class="report-title">Relatório de Sócios</div>
-                    <div class="report-sub">Filtros aplicados abaixo &bull; Gerado em {{ data_emissao|date:"d/m/Y H:i" }}</div>
+                    <div class="report-sub" string-set="data_emissao content()">Filtros aplicados abaixo &bull; Gerado em {{ data_emissao|date:"d/m/Y H:i" }}</div>
                 </td>
                 <td style="width:30%; text-align:right;">
                     {% if empresa.logo %}<img src="{{ empresa.logo.url }}" class="logo">{% else %}<span class="badge-report">SÓCIOS</span>{% endif %}
-                    <div style="margin-top:6px;"><span class="badge-report">{{ total_geral }} sócio(s)</span></div>
+                    <div style="margin-top:6px;"><span class="badge-report" string-set="total_geral content()">{{ total_geral }} sócio(s)</span></div>
                 </td>
             </tr>
         </table>
@@ -106,7 +118,5 @@
             {% endfor %}
         </tbody>
     </table>
-
-    <div class="footer">Gerado em {{ data_emissao|date:"d/m/Y H:i" }} &nbsp;|&nbsp; {{ empresa.nome }} — Sistema e-Clube Campestre &nbsp;|&nbsp; Relatório de Sócios &nbsp;|&nbsp; {{ total_geral }} registro(s)</div>
 </body>
 </html>
