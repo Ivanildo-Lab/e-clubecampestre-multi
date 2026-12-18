@@ -22,7 +22,7 @@
             <div class="box-header with-border">
                 <h3 class="box-title">Filtros e Busca</h3>
                 <div class="box-tools pull-right">
-                    <a href="{% url 'socios:relatorio_pdf' %}?q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}" target="_blank" class="btn btn-danger btn-flat" style="margin-right:6px;">
+                    <a href="{% url 'socios:relatorio_pdf' %}?q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}&matricula={{ matricula_filtro }}" target="_blank" class="btn btn-danger btn-flat" style="margin-right:6px;">
                         <i class="fa fa-file-pdf-o"></i> PDF Filtrado
                     </a>
                     <a href="{% url 'socios:adicionar_socio' %}" class="btn btn-primary btn-flat">
@@ -68,6 +68,12 @@
                                 </select>
                             </div>
                         </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label>Matrícula</label>
+                                <input type="text" name="matricula" class="form-control input-sm" placeholder="Matrícula..." value="{{ matricula_filtro }}">
+                            </div>
+                        </div>
                         <div class="col-md-4">
                             <div class="form-group">
                                 <label>Buscar por Dependente</label>
@@ -95,7 +101,7 @@
                 </div>
             </form>
 
-            {% if request.GET.q or request.GET.categoria or request.GET.convenio or request.GET.status or request.GET.busca_dep %}
+            {% if request.GET.q or request.GET.categoria or request.GET.convenio or request.GET.status or request.GET.busca_dep or request.GET.matricula %}
             <div class="box-body" style="padding: 8px 15px; background:#e8f4f8; border-top:1px solid #d2e3f0; border-bottom:1px solid #d2e3f0;">
                 <i class="fa fa-filter"></i> <strong>{{ filtrados_total }}</strong> sócio(s) encontrado(s) com os filtros atuais
                 {% if convenio_filtrado_nome %} — Convênio <strong>{{ convenio_filtrado_nome }}</strong> possui <strong>{{ convenio_filtrado_total }}</strong> sócio(s) no total{% endif %}
@@ -127,6 +133,9 @@
                                     <small>Admissão: {{ socio.data_admissao|date:"d/m/Y" }}</small>
                                     <br>
                                     <small>Registro: <strong>{{ socio.num_registro }}</strong></small>
+                                    {% if socio.matricula %}
+                                        <br><small>Matrícula: <strong>{{ socio.matricula }}</strong></small>
+                                    {% endif %}
                                 </div>
                             </td>
                             <td><span style="display: block;"><i class="fa fa-envelope-o margin-r-5"></i> {{ socio.email|default:"Não informado" }}</span><span style="display: block;"><i class="fa fa-phone margin-r-5"></i> {{ socio.tel_residencial|default:"Não informado" }}</span></td>
@@ -167,8 +176,8 @@
             <div class="box-footer clearfix">
                 <ul class="pagination pagination-sm no-margin pull-right">
                     {% if page_obj.has_previous %}
-                        <li><a href="?page=1&q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}">&laquo; Primeira</a></li>
-                        <li><a href="?page={{ page_obj.previous_page_number }}&q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}">&lsaquo; Anterior</a></li>
+                        <li><a href="?page=1&q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}&matricula={{ matricula_filtro }}">&laquo; Primeira</a></li>
+                        <li><a href="?page={{ page_obj.previous_page_number }}&q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}&matricula={{ matricula_filtro }}">&lsaquo; Anterior</a></li>
                     {% endif %}
 
                     <li class="disabled">
@@ -176,8 +185,8 @@
                     </li>
 
                     {% if page_obj.has_next %}
-                        <li><a href="?page={{ page_obj.next_page_number }}&q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}">Próxima &rsaquo;</a></li>
-                        <li><a href="?page={{ page_obj.paginator.num_pages }}&q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}">Última &raquo;</a></li>
+                        <li><a href="?page={{ page_obj.next_page_number }}&q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}&matricula={{ matricula_filtro }}">Próxima &rsaquo;</a></li>
+                        <li><a href="?page={{ page_obj.paginator.num_pages }}&q={{ search_query }}&categoria={{ categoria_selecionada }}&convenio={{ convenio_selecionado }}&status={{ status_selecionado }}&busca_dep={{ busca_dep }}&matricula={{ matricula_filtro }}">Última &raquo;</a></li>
                     {% endif %}
                 </ul>
             </div>

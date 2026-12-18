@@ -34,9 +34,10 @@ class SocioListView(LoginRequiredMixin, ListView):
         categoria_id = self.request.GET.get('categoria')
         convenio_id = self.request.GET.get('convenio')
         status = self.request.GET.get('status')
+        matricula = self.request.GET.get('matricula')
         busca_dep = self.request.GET.get('busca_dep')
         if search_query:
-            queryset = queryset.filter(Q(nome__icontains=search_query) | Q(cpf__icontains=search_query) | Q(num_registro__icontains=search_query))
+            queryset = queryset.filter(Q(nome__icontains=search_query) | Q(cpf__icontains=search_query) | Q(num_registro__icontains=search_query) | Q(matricula__icontains=search_query))
         if categoria_id:
             queryset = queryset.filter(categoria_id=categoria_id)
         if convenio_id:
@@ -46,6 +47,8 @@ class SocioListView(LoginRequiredMixin, ListView):
                 queryset = queryset.filter(convenio_id=convenio_id)
         if status:
             queryset = queryset.filter(situacao=status)
+        if matricula:
+            queryset = queryset.filter(matricula__icontains=matricula)
         if busca_dep:
             queryset = queryset.filter(dependentes__nome__icontains=busca_dep).distinct()
         return queryset.select_related('categoria', 'convenio').annotate(num_dependentes=Count('dependentes')).order_by('nome')
@@ -65,6 +68,7 @@ class SocioListView(LoginRequiredMixin, ListView):
         context['categoria_selecionada'] = self.request.GET.get('categoria', '')
         context['convenio_selecionado'] = self.request.GET.get('convenio', '')
         context['status_selecionado'] = self.request.GET.get('status', '')
+        context['matricula_filtro'] = self.request.GET.get('matricula', '')
         context['busca_dep'] = self.request.GET.get('busca_dep', '')
         # Quantidade filtrada
         try:

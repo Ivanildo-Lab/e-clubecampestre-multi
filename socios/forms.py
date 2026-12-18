@@ -15,7 +15,7 @@ class SocioForm(forms.ModelForm):
             'nacionalidade', 'naturalidade', 'estado_civil', 'profissao', 
             'nome_pai', 'nome_mae', 'email', 'tel_residencial', 'tel_trabalho',
             'endereco', 'bairro', 'cidade', 'estado', 'cep',
-            'categoria', 'convenio', 'num_registro', 'num_contrato',
+            'categoria', 'convenio', 'num_registro', 'matricula', 'num_contrato',
             'data_admissao', 'validade_titulo', 'vencimento_titulo',
             'situacao', 'observacoes',
         ]
@@ -26,16 +26,17 @@ class SocioForm(forms.ModelForm):
                 'min': '1',
                 'placeholder': 'Ex: 6, 12, 24 meses',
             }),
-            # Calculado pelo sistema (admissão + validade): exibido, mas não editável
             'vencimento_titulo': forms.DateInput(format='%Y-%m-%d', attrs={
                 'type': 'date',
                 'readonly': True,
                 'style': 'background:#f5f5f5; cursor:not-allowed;',
             }),
             'observacoes': forms.Textarea(attrs={'rows': 4, 'style': 'resize: none;'}),
+            'matricula': forms.TextInput(attrs={'placeholder': 'Ex: M001, SOC-001, 2026/001...'}),
         }
         labels = {
-            'num_registro': 'Matrícula / Nº Registro',
+            'num_registro': 'Registro',
+            'matricula': 'Matrícula',
         }
 
     def __init__(self, *args, **kwargs):

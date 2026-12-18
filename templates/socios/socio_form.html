@@ -186,6 +186,11 @@
                         </div>
                         {% if form.num_registro.help_text %}<p class="help-block">{{ form.num_registro.help_text }}</p>{% endif %}
                     </div>
+                    <div class="form-group">
+                        {{ form.matricula.label_tag }} {{ form.matricula }}
+                        {% if form.matricula.help_text %}<p class="help-block">{{ form.matricula.help_text }}</p>{% endif %}
+                        {% if form.matricula.errors %}<span class="text-red">{{ form.matricula.errors|join:", " }}</span>{% endif %}
+                    </div>
                     <div class="form-group">{{ form.num_contrato.label_tag }} {{ form.num_contrato }}</div>
                     <div class="form-group">{{ form.categoria.label_tag }} {{ form.categoria }}</div>
                     <div class="form-group">{{ form.convenio.label_tag }} {{ form.convenio }}</div>
