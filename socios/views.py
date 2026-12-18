@@ -352,10 +352,11 @@ class SocioListPDFView(LoginRequiredMixin, View):
         categoria_id = request.GET.get('categoria')
         convenio_id = request.GET.get('convenio')
         status = request.GET.get('status')
+        matricula = request.GET.get('matricula')
         busca_dep = request.GET.get('busca_dep')
 
         if search_query:
-            queryset = queryset.filter(Q(nome__icontains=search_query) | Q(cpf__icontains=search_query) | Q(num_registro__icontains=search_query))
+            queryset = queryset.filter(Q(nome__icontains=search_query) | Q(cpf__icontains=search_query) | Q(num_registro__icontains=search_query) | Q(matricula__icontains=search_query))
         if categoria_id:
             queryset = queryset.filter(categoria_id=categoria_id)
         if convenio_id:
@@ -365,6 +366,8 @@ class SocioListPDFView(LoginRequiredMixin, View):
                 queryset = queryset.filter(convenio_id=convenio_id)
         if status:
             queryset = queryset.filter(situacao=status)
+        if matricula:
+            queryset = queryset.filter(matricula__icontains=matricula)
         if busca_dep:
             queryset = queryset.filter(dependentes__nome__icontains=busca_dep).distinct()
 
@@ -403,6 +406,7 @@ class SocioListPDFView(LoginRequiredMixin, View):
             'filtro_convenio': convenio_nome,
             'filtro_status': status,
             'filtro_q': search_query,
+            'filtro_matricula': matricula,
             'filtro_busca_dep': busca_dep,
         }
         html_string = render_to_string('socios/socio_list_pdf_template.html', context)

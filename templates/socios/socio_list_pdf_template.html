@@ -68,28 +68,31 @@
         {% if filtro_categoria %}<span class="filter-item"><span class="filter-label">Categoria:</span> {{ filtro_categoria }}</span>{% endif %}
         {% if filtro_convenio %}<span class="filter-item"><span class="filter-label">Convênio:</span> {{ filtro_convenio }}{% if convenio_filtrado_total %} ({{ convenio_filtrado_total }} no total){% endif %}</span>{% endif %}
         {% if filtro_status %}<span class="filter-item"><span class="filter-label">Status:</span> {{ filtro_status }}</span>{% endif %}
+        {% if filtro_matricula %}<span class="filter-item"><span class="filter-label">Matrícula:</span> {{ filtro_matricula }}</span>{% endif %}
         {% if filtro_busca_dep %}<span class="filter-item"><span class="filter-label">Dependente:</span> {{ filtro_busca_dep }}</span>{% endif %}
-        {% if not filtro_q and not filtro_categoria and not filtro_convenio and not filtro_status and not filtro_busca_dep %}<span class="filter-item"><i>Sem filtros — todos os registros</i></span>{% endif %}
+        {% if not filtro_q and not filtro_categoria and not filtro_convenio and not filtro_status and not filtro_matricula and not filtro_busca_dep %}<span class="filter-item"><i>Sem filtros — todos os registros</i></span>{% endif %}
         <span class="filter-item"><span class="filter-label">Resultado:</span> {{ total_geral }} sócio(s)</span>
     </div>
 
     <table>
         <thead>
             <tr>
-                <th style="width:7%; text-align:center;">Registro</th>
-                <th style="width:26%;">Nome</th>
-                <th style="width:13%;">CPF</th>
-                <th style="width:14%;">Categoria</th>
-                <th style="width:14%;">Convênio</th>
-                <th style="width:9%; text-align:center;">Status</th>
-                <th style="width:7%; text-align:center;">Dep.</th>
-                <th style="width:10%;">Telefone</th>
+                <th style="width:6%; text-align:center;">Registro</th>
+                <th style="width:9%; text-align:center;">Matrícula</th>
+                <th style="width:24%;">Nome</th>
+                <th style="width:12%;">CPF</th>
+                <th style="width:13%;">Categoria</th>
+                <th style="width:13%;">Convênio</th>
+                <th style="width:8%; text-align:center;">Status</th>
+                <th style="width:6%; text-align:center;">Dep.</th>
+                <th style="width:9%;">Telefone</th>
             </tr>
         </thead>
         <tbody>
             {% for s in socios %}
             <tr>
                 <td style="text-align:center;"><span class="badge bg-blue">{{ s.num_registro }}</span></td>
+                <td style="text-align:center; font-size:7pt;">{{ s.matricula|default:"—" }}</td>
                 <td><strong>{{ s.nome }}</strong>{% if s.apelido %}<br><small style="color:#64748b;">{{ s.apelido }}</small>{% endif %}</td>
                 <td style="font-size:7pt;">{{ s.cpf|default:"—" }}</td>
                 <td style="font-size:7pt;">{{ s.categoria.nome }}</td>
